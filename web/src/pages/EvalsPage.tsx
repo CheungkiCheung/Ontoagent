@@ -82,6 +82,7 @@ export function EvalsPage({
   const holdoutRate = holdoutRun
     ? Math.round((holdoutRun.passed / Math.max(1, holdoutRun.total)) * 100)
     : null
+  const canRunDev = state.ontology !== null && state.dev.cases.length > 0
 
   return (
     <>
@@ -94,7 +95,8 @@ export function EvalsPage({
             type="button"
             className="btn btn-primary btn-small"
             onClick={() => void runEval()}
-            disabled={running}
+            disabled={running || !canRunDev}
+            title={!canRunDev ? '当前工作区还没有可评测的已发布本体或开发题' : undefined}
           >
             {running ? <Spinner label="运行中" /> : '运行开发集评测'}
             {!running ? <Icon name="play" size={14} /> : null}
@@ -102,7 +104,9 @@ export function EvalsPage({
         }
       />
 
-      {error ? <InlineError message={error} onRetry={() => void runEval()} /> : null}
+      {error ? (
+        <InlineError message={error} onRetry={canRunDev ? () => void runEval() : undefined} />
+      ) : null}
 
       <div className="eval-set-grid">
         <section className="card eval-set-card eval-set-dev">
@@ -114,7 +118,10 @@ export function EvalsPage({
           </div>
           <h2>开发集</h2>
           <p>
-            {state.dev.cases.length} 条题。用来发现失败、调 prompt、跑候选门禁。它证明的是没有退化，不是泛化。
+            {state.dev.cases.length} 条题。
+            {state.dev.cases.length === 0
+              ? '当前工作区还没有开发题。没有开发题时，候选门禁和开发集评测都不会放行。'
+              : '用来发现失败、调 prompt、跑候选门禁。它证明的是没有退化，不是泛化。'}
           </p>
         </section>
         <section className="card eval-set-card eval-set-blind">
@@ -197,14 +204,26 @@ export function EvalsPage({
         <section className="card eval-run-card eval-run-empty">
           <EmptyState
             icon="evals"
-            title={running ? '正在运行开发集评测' : '还没有开发集运行记录'}
+            title={
+              running
+                ? '正在运行开发集评测'
+                : state.ontology === null
+                  ? '先发布本体，再运行开发集'
+                  : state.dev.cases.length === 0
+                    ? '这个工作区还没有开发题'
+                    : '还没有开发集运行记录'
+            }
             body={
               running
                 ? '正在让规划器逐条读取本体并执行检查。DeepSeek 通常需要十几秒。'
-                : '运行一次会给每条题打分，并保留结果用于对比候选变更。'
+                : state.ontology === null
+                  ? '草稿不会参与问答或评测。到「数据源」审核并发布后，才有可评测的本体。'
+                  : state.dev.cases.length === 0
+                    ? '当前工作区没有开发题，不能把 0 条题当成通过。可以切换到 Commerce demo 查看已有 11 条开发题。'
+                    : '运行一次会给每条题打分，并保留结果用于对比候选变更。'
             }
             action={
-              !running ? (
+              !running && canRunDev ? (
                 <button type="button" className="btn btn-primary btn-small" onClick={() => void runEval()}>
                   运行开发集评测
                 </button>

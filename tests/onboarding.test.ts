@@ -78,6 +78,19 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   assert.equal(invalid.status, 400)
   assert.equal(invalid.body.error.code, 'INVALID_SQLITE')
 
+  const walPath = join(root, 'wal.sqlite')
+  const wal = new DatabaseSync(walPath)
+  wal.exec('PRAGMA journal_mode=WAL; CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT); INSERT INTO notes (body) VALUES (\'pending\');')
+  const walBytes = readFileSync(walPath)
+  wal.close()
+  const walUpload = await postJson(api, '/api/workspaces', {
+    name: 'WAL source',
+    fileName: 'wal.sqlite',
+    dataBase64: walBytes.toString('base64'),
+  })
+  assert.equal(walUpload.status, 400)
+  assert.equal(walUpload.body.error.code, 'UNSUPPORTED_WAL')
+
   const uploaded = await postJson(api, '/api/workspaces', {
     name: 'Inventory QA',
     fileName: 'inventory.sqlite',
@@ -95,6 +108,13 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   assert.ok(draftState.body.onboarding)
   const noPublishedVersionYet = await getJson(api, '/api/ontology')
   assert.equal(noPublishedVersionYet.status, 404)
+  const draftAsk = await postJson(api, '/api/ask', { question: 'What is the quantity sum?' })
+  assert.equal(draftAsk.status, 200)
+  assert.equal(draftAsk.body.status, 'error')
+  assert.equal(draftAsk.body.code, 'NO_ONTOLOGY')
+  const draftEval = await postJson(api, '/api/evals/dev/run', {})
+  assert.equal(draftEval.status, 409)
+  assert.equal(draftEval.body.error.code, 'NO_ONTOLOGY')
   assert.ok(Object.keys(draftState.body.onboarding.body.entities).includes('products'))
   assert.ok(Object.keys(draftState.body.onboarding.body.entities).includes('stock_moves'))
   assert.equal(draftState.body.workspaces.length, 2)
@@ -118,6 +138,15 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   assert.equal(publishedState.body.onboarding, null)
   assert.equal(publishedState.body.workspaces.find((item: any) => item.id === inventoryId).ontologyVersion, 'v1')
   assert.equal(publishedState.body.workspaces.find((item: any) => item.id === inventoryId).hasDraft, false)
+  assert.equal(publishedState.body.dev.cases.length, 0)
+  assert.ok(publishedState.body.suggestions.length > 0)
+  const noCasesEval = await postJson(api, '/api/evals/dev/run', {})
+  assert.equal(noCasesEval.status, 409)
+  assert.equal(noCasesEval.body.error.code, 'NO_DEV_CASES')
+  const asked = await postJson(api, '/api/ask', { question: 'What is the quantity sum?' })
+  assert.equal(asked.status, 200)
+  assert.equal(asked.body.status, 'answered')
+  assert.equal(asked.body.rows[0].stock_moves_quantity_sum, 19)
 
   const switched = await postJson(api, '/api/workspaces/activate', { workspaceId: demoId })
   assert.equal(switched.status, 200)

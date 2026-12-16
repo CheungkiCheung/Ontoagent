@@ -13,11 +13,15 @@ interface ChatEntry {
   result: AskResult
 }
 
-const STORAGE_KEY = 'ontoagent.ask.v1'
+const STORAGE_PREFIX = 'ontoagent.ask.v2'
 
-function loadEntries(): ChatEntry[] {
+function storageKey(workspaceId: string): string {
+  return `${STORAGE_PREFIX}:${workspaceId}`
+}
+
+function loadEntries(workspaceId: string): ChatEntry[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(storageKey(workspaceId))
     if (!raw) return []
     const parsed = JSON.parse(raw) as unknown
     return Array.isArray(parsed) ? (parsed as ChatEntry[]).slice(0, 12) : []
@@ -195,7 +199,8 @@ export function AskPage({
   onRefresh: () => Promise<void>
   onNavigate: (route: Route) => void
 }) {
-  const [entries, setEntries] = useState<ChatEntry[]>(() => loadEntries())
+  const workspaceId = state.workspace.id
+  const [entries, setEntries] = useState<ChatEntry[]>(() => loadEntries(workspaceId))
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -214,11 +219,11 @@ export function AskPage({
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(entries.slice(0, 12)))
+      localStorage.setItem(storageKey(workspaceId), JSON.stringify(entries.slice(0, 12)))
     } catch {
       // Conversation history is a convenience; the server remains the source of truth.
     }
-  }, [entries])
+  }, [entries, workspaceId])
 
   const submit = async (question = input) => {
     const trimmed = question.trim()
@@ -245,10 +250,10 @@ export function AskPage({
   }
 
   const clearHistory = () => {
-    if (!window.confirm('清空这台设备上的问答记录？服务端历史不受影响。')) return
+    if (!window.confirm('清空这个工作区在这台设备上的问答记录？服务端历史不受影响。')) return
     setEntries([])
     try {
-      localStorage.removeItem(STORAGE_KEY)
+      localStorage.removeItem(storageKey(workspaceId))
     } catch {
       // ignore storage failures
     }
@@ -292,7 +297,13 @@ export function AskPage({
             }}
             rows={2}
             maxLength={2000}
-            placeholder="例如：2024年各区域的订单金额"
+            placeholder={
+              state.suggestions[0]
+                ? `例如：${state.suggestions[0]}`
+                : state.ontology
+                  ? '用业务语言提问'
+                  : '先到「数据源」审核并发布本体'
+            }
             aria-label="输入业务问题"
             disabled={busy}
           />

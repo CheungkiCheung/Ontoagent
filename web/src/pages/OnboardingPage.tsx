@@ -187,15 +187,37 @@ export function OnboardingPage({
           <div className="draft-preview-grid">
             <div>
               <h3>实体与属性</h3>
-              <ul className="draft-preview-list">
+              <div className="draft-entity-list">
                 {draftEntities.map((entity) => (
-                  <li key={entity.name}>
-                    <strong>{entity.label}</strong>
-                    <span>{Object.keys(entity.properties).length} 个字段</span>
-                    <small>{entity.name}</small>
-                  </li>
+                  <details key={entity.name} className="draft-entity">
+                    <summary>
+                      <span>
+                        <strong>{entity.label}</strong>
+                        <code>{entity.name}</code>
+                      </span>
+                      <small>
+                        {Object.keys(entity.properties).length} 个字段 · {entity.evidence.length} 条证据
+                      </small>
+                    </summary>
+                    <ul className="draft-property-list">
+                      {Object.values(entity.properties).map((property) => (
+                        <li key={property.name}>
+                          <div>
+                            <strong>{property.label}</strong>
+                            <code>{property.name}</code>
+                            <span>
+                              {property.type} · {property.role}
+                            </span>
+                          </div>
+                          <small>
+                            {property.evidence.map((item) => item.detail).join('；') || property.column}
+                          </small>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
                 ))}
-              </ul>
+              </div>
             </div>
             <div>
               <h3>指标口径</h3>
@@ -208,6 +230,7 @@ export function OnboardingPage({
                       <small>
                         {metric.agg}
                         {metric.property ? ` · ${metric.entity}.${metric.property}` : ` · ${metric.entity}`}
+                        {' · '}证据 {metric.evidence.length} 条
                       </small>
                     </li>
                   ))}
@@ -216,6 +239,24 @@ export function OnboardingPage({
                 <p className="card-copy">
                   这次没有自动推断出指标。你仍然可以发布本体，之后再补充指标口径。
                 </p>
+              )}
+              <h3 className="draft-section-heading">关系</h3>
+              {draftRelations.length > 0 ? (
+                <ul className="draft-preview-list">
+                  {draftRelations.map((relation) => (
+                    <li key={relation.name}>
+                      <strong>{relation.label}</strong>
+                      <span>
+                        {relation.from} → {relation.to}
+                      </span>
+                      <small>
+                        {relation.cardinality} · {relation.evidence.map((item) => item.detail).join('；')}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="card-copy">没有自动推断出可安全连接的关系。</p>
               )}
             </div>
           </div>
@@ -300,7 +341,7 @@ export function OnboardingPage({
             </li>
             <li>
               <strong>生成草稿</strong>
-              <span>每个实体、关系、指标都带上来源证据与待确认提示。</span>
+              <span>实体、属性、关系和指标都附来源证据；推断有异常时会显示提示。</span>
             </li>
             <li>
               <strong>由你发布</strong>
@@ -308,7 +349,7 @@ export function OnboardingPage({
             </li>
           </ol>
           <p className="card-copy">
-            正式接入任意 SQLite 的审核、编辑和字段级修改能力还会继续完善；这一版先提供可看的草稿和明确的发布门。
+            这一版可以查看结构、关系、指标和证据；字段级编辑与口径修改还没有开放。
           </p>
         </section>
       </div>

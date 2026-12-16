@@ -7,7 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import type { LoadedHoldout } from '../domain/holdout.ts'
 import type { Planner } from '../domain/query.ts'
 import { bootstrapOntology } from '../engine/bootstrap.ts'
@@ -33,6 +33,7 @@ type WorkspaceErrorCode =
   | 'INVALID_NAME'
   | 'DUPLICATE_NAME'
   | 'INVALID_SQLITE'
+  | 'UNSUPPORTED_WAL'
   | 'SOURCE_TOO_LARGE'
   | 'WORKSPACE_NOT_FOUND'
   | 'NO_DRAFT'
@@ -71,6 +72,13 @@ function now(): string {
   return new Date().toISOString()
 }
 
+function writeJsonAtomic(file: string, value: unknown): void {
+  mkdirSync(dirname(file), { recursive: true })
+  const temporary = `${file}.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`
+  writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
+  renameSync(temporary, file)
+}
+
 function countOntology(ontology: { entities: Record<string, { properties: Record<string, unknown> }>; relations: Record<string, unknown>; metrics: Record<string, unknown> }): WorkspaceCounts {
   const entities = Object.values(ontology.entities)
   return {
@@ -84,6 +92,11 @@ function countOntology(ontology: { entities: Record<string, { properties: Record
 export function isSqliteBytes(bytes: Uint8Array): boolean {
   if (bytes.length < 16) return false
   return Buffer.from(bytes.subarray(0, 16)).toString('latin1') === SQLITE_HEADER
+}
+
+/** Bytes 18 and 19 describe the file format; 2 means the database uses WAL. */
+export function isWalSqliteBytes(bytes: Uint8Array): boolean {
+  return bytes.length >= 20 && (bytes[18] === 2 || bytes[19] === 2)
 }
 
 /**
@@ -209,6 +222,12 @@ export class WorkspaceManager implements PlatformHost {
     if (!isSqliteBytes(bytes)) {
       throw new WorkspaceError('INVALID_SQLITE', '这个文件不是有效的 SQLite 数据库。')
     }
+    if (isWalSqliteBytes(bytes)) {
+      throw new WorkspaceError(
+        'UNSUPPORTED_WAL',
+        '这个 SQLite 使用 WAL 模式，主文件可能缺少还没写回的更改。请先执行 PRAGMA wal_checkpoint(TRUNCATE) 并关闭写入连接，再上传单文件。',
+      )
+    }
 
     const id = `ws-${randomUUID().replaceAll('-', '').slice(0, 10)}`
     const record: WorkspaceRecord = { id, name, sourceName: fileName, createdAt: now() }
@@ -216,6 +235,7 @@ export class WorkspaceManager implements PlatformHost {
     mkdirSync(directory, { recursive: true })
     writeFileSync(this.sourceFile(id), bytes)
 
+    const previousActiveId = this.activeId
     let runtime: PlatformRuntime | undefined
     try {
       runtime = await this.loadRuntime(record)
@@ -234,6 +254,8 @@ export class WorkspaceManager implements PlatformHost {
       this.runtimes.delete(id)
       if (runtime) await runtime.ctx.fiber.dispose()
       rmSync(directory, { recursive: true, force: true })
+      this.records = this.records.filter((item) => item.id !== id)
+      this.activeId = previousActiveId
       throw error
     }
   }
@@ -331,14 +353,13 @@ export class WorkspaceManager implements PlatformHost {
       if (typeof draft.createdAt !== 'string' || !draft.body) return null
       return { createdAt: draft.createdAt, notes: Array.isArray(draft.notes) ? draft.notes : [], body: draft.body }
     } catch {
+      console.warn(`Ignored an unreadable onboarding draft for workspace ${id}.`)
       return null
     }
   }
 
   private saveDraft(id: string, draft: OnboardingDraft): void {
-    const file = this.draftFile(id)
-    mkdirSync(join(this.workspaceRoot(id), 'drafts'), { recursive: true })
-    writeFileSync(file, `${JSON.stringify(draft, null, 2)}\n`, 'utf8')
+    writeJsonAtomic(this.draftFile(id), draft)
   }
 
   private loadManifest(): WorkspaceManifest | null {
@@ -351,12 +372,11 @@ export class WorkspaceManager implements PlatformHost {
   }
 
   private writeManifest(): void {
-    mkdirSync(this.dataDir, { recursive: true })
     const manifest: WorkspaceManifest = {
       version: 1,
       activeId: this.activeId,
       workspaces: this.records,
     }
-    writeFileSync(this.manifestFile, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
+    writeJsonAtomic(this.manifestFile, manifest)
   }
 }

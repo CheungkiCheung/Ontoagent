@@ -214,6 +214,13 @@ function counts(ontology: Ontology) {
   }
 }
 
+function fallbackSuggestions(ontology: Ontology | undefined): string[] {
+  if (!ontology) return []
+  return Object.values(ontology.metrics)
+    .slice(0, 3)
+    .map((metric) => `${metric.label} 是多少？`)
+}
+
 function serveStatic(res: ServerResponse, urlPath: string, staticDir: string): void {
   let decoded: string
   try {
@@ -343,7 +350,7 @@ export async function startPlatformServer(
         lastRun: runtime.lastHoldoutRun,
       },
       recentAsks: runtime.recentAsks,
-      suggestions: runtime.suggestions,
+      suggestions: runtime.suggestions.length > 0 ? runtime.suggestions : fallbackSuggestions(current),
       onboarding: runtime.draft
         ? {
             createdAt: runtime.draft.createdAt,
@@ -358,6 +365,13 @@ export async function startPlatformServer(
     const method = req.method ?? 'GET'
     const runtime = workspaces.current()
     const ctx = runtime.ctx
+    const requireCurrentOntology = (): Ontology => {
+      const current = ctx.ontology.current
+      if (!current) {
+        throw new HttpError(409, 'NO_ONTOLOGY', '还没有发布本体。请先在数据源页审核并发布本体。')
+      }
+      return current
+    }
     if (url.pathname === '/api/health' && method === 'GET') {
       sendJson(res, 200, { ok: true, service: 'ontoagent-platform', startedAt: now() })
       return
@@ -436,7 +450,10 @@ export async function startPlatformServer(
       return
     }
     if (url.pathname === '/api/evals/dev/run' && method === 'POST') {
-      const current = ctx.ontology.requireCurrent()
+      const current = requireCurrentOntology()
+      if (runtime.cases.length === 0) {
+        throw new HttpError(409, 'NO_DEV_CASES', '这个工作区还没有开发题，暂时不能运行开发集评测。')
+      }
       const report = await runEval({
         body: toOntologyBody(current),
         cases: runtime.cases,
@@ -461,7 +478,7 @@ export async function startPlatformServer(
           'No blind holdout file is configured for this server.',
         )
       }
-      const current = ctx.ontology.requireCurrent()
+      const current = requireCurrentOntology()
       const evaluation = await evaluateHoldout(holdout.set.cases, (question) => ctx.agent.ask(question))
       const run: HoldoutRunRecord = {
         at: now(),

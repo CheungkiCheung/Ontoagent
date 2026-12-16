@@ -135,7 +135,15 @@ export function App() {
       page = <OnboardingPage state={state} onRefresh={load} onNavigate={navigate} />
       break
     case 'ask':
-      page = <AskPage state={state} seed={askSeed} onRefresh={load} onNavigate={navigate} />
+      page = (
+        <AskPage
+          key={state.workspace.id}
+          state={state}
+          seed={askSeed}
+          onRefresh={load}
+          onNavigate={navigate}
+        />
+      )
       break
     case 'ontology':
       page = (
