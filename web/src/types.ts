@@ -2,7 +2,15 @@ import type { AskResult } from '../../src/domain/agent.ts'
 import type { CandidateRecord, EvalCase, EvalReport, MetricDefinitionValue } from '../../src/domain/evolution.ts'
 import type { HoldoutRunRecord } from '../../src/domain/holdout.ts'
 import type { Aggregation, DraftPatch, DraftTarget, MetricPredicate, Ontology, OntologyBody } from '../../src/domain/ontology.ts'
-import type { FailureStatus, FailureSuggestion, FailureView, OnboardingDraft, WorkspaceListing } from '../../src/platform/types.ts'
+import type {
+  EvalHistoryEntry,
+  EvalRunConfig,
+  FailureStatus,
+  FailureSuggestion,
+  FailureView,
+  OnboardingDraft,
+  WorkspaceListing,
+} from '../../src/platform/types.ts'
 
 export type { AskResult, CandidateRecord, EvalCase, EvalReport, MetricDefinitionValue, Ontology }
 export type {
@@ -13,6 +21,8 @@ export type {
   FailureStatus,
   FailureSuggestion,
   FailureView,
+  EvalHistoryEntry,
+  EvalRunConfig,
   MetricPredicate,
   OnboardingDraft,
   OntologyBody,
@@ -39,6 +49,7 @@ export interface PlannerInfo {
   model?: string
   grounding?: string
   thinking?: string
+  promptVersion?: string
 }
 
 export interface RecentAsk {
@@ -74,6 +85,7 @@ export interface PlatformState {
   }
   recentAsks: RecentAsk[]
   failures: FailureView[]
+  evalHistory: EvalHistoryEntry[]
   suggestions: string[]
   onboarding: OnboardingDraft | null
 }

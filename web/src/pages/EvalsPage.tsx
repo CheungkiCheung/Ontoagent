@@ -433,6 +433,76 @@ export function EvalsPage({
         </section>
       ) : null}
 
+      {state.evalHistory.length > 0 ? (
+        <section className="card eval-history-card">
+          <div className="card-head">
+            <div>
+              <p className="section-label">评测历史 · 冻结配置</p>
+              <h2>每次运行当时的题、模型与版本</h2>
+            </div>
+            <Pill tone="neutral">{state.evalHistory.length} 次</Pill>
+          </div>
+          <p className="card-copy">
+            新记录靠前。开发集历史保留逐题结果；盲留出集历史只保留汇总。题集哈希、本体版本、模型和 prompt 版本随每条运行一起保存。
+          </p>
+          <ul className="eval-history-list">
+            {state.evalHistory.slice(0, 20).map((entry) => (
+              <li key={entry.id} className="eval-history-item">
+                <div className="eval-history-main">
+                  <div className="eval-history-head">
+                    <Pill tone={entry.kind === 'dev' ? 'blue' : 'green'}>
+                      {entry.kind === 'dev' ? '开发集' : '盲留出集'}
+                    </Pill>
+                    <strong>
+                      {entry.passed}/{entry.total}
+                    </strong>
+                    <span>本体 {entry.ontologyVersion}</span>
+                    <span>{formatDate(entry.at)}</span>
+                  </div>
+                  <div className="eval-history-meta">
+                    <span>{entry.config.datasetLabel}</span>
+                    <span>
+                      题集哈希 <code>{entry.config.datasetHash.slice(0, 12)}…</code>
+                    </span>
+                    <span>
+                      {entry.config.planner.label}
+                      {entry.config.planner.model ? ` · ${entry.config.planner.model}` : ''}
+                    </span>
+                    <span>
+                      prompt {entry.config.promptVersion ?? '—'}
+                    </span>
+                    {entry.config.planner.grounding ? (
+                      <span>grounding {entry.config.planner.grounding}</span>
+                    ) : null}
+                  </div>
+                  {entry.kind === 'dev' && entry.report ? (
+                    <details className="eval-history-details">
+                      <summary>
+                        查看当时逐题结果（{entry.report.results.filter((result) => result.passed).length} 通过）
+                      </summary>
+                      <ul>
+                        {entry.report.results.map((result) => (
+                          <li key={result.id}>
+                            <span className={result.passed ? 'eval-history-pass' : 'eval-history-fail'}>
+                              {result.passed ? '通过' : '失败'}
+                            </span>
+                            <code>{result.id}</code>
+                            {result.detail ? <small>{result.detail}</small> : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+          {state.evalHistory.length > 20 ? (
+            <p className="eval-set-hint">这里显示最近 20 次；更早条目已保存在工作区的 eval-history.jsonl。</p>
+          ) : null}
+        </section>
+      ) : null}
+
       <section className="eval-principles card">
         <p className="section-label">评测约定</p>
         <div className="eval-principles-grid">

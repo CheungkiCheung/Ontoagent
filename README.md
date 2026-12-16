@@ -67,7 +67,7 @@ pnpm holdout:eval --file=/path/outside/repo/holdout.json --out=docs/measurements
 - 评测：运行开发集并逐题查看；配置一个不进入 Git 的私有 holdout 文件后，可以运行盲留出集并只看汇总。
 - 设置：数据源、当前 planner、模型和系统边界。
 
-最近 8 条提问、最近一次开发集结果和最近一次盲留出集汇总会按工作区原子写入 `platform-memory.json`，重启后恢复。最近一次运行之外的历史还没有页面。草稿审核已经可以修改实体/字段/指标的业务名、描述、同义词，以及指标的聚合方式和指标字段，修改会生成人工审核证据。每个工作区现在可以把自己的问答或澄清固定成开发题，并上传自己的盲留出集；开发题或盲留出集变化会让旧候选评测或旧盲留结果失效。仍然不支持修改表列结构、where 过滤、scale 或关系；账号权限也仍是下一阶段工作。WAL 模式的 SQLite 会被明确拒绝，需要先 checkpoint 并关闭写入连接；上传上限是 8 MB。没有这些能力的地方在界面里明确标出。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
+最近 8 条提问、最近一次开发集结果和最近一次盲留出集汇总会按工作区原子写入 `platform-memory.json`，重启后恢复。每次开发集/盲留出集运行的配置与分数追加到 `eval-history.jsonl`，评测页展示历史（开发集保留逐题结果，盲留出集只留汇总）。草稿审核已经可以修改实体/字段/指标的业务名、描述、同义词，以及指标的聚合方式和指标字段，修改会生成人工审核证据。每个工作区可以把自己的问答或澄清固定成开发题，并上传自己的盲留出集；开发题或盲留出集变化会让旧候选评测或旧盲留结果失效。草稿仍不能改表列结构、关系，也不能改 where 或 scale；这些指标定义变更可以在「改进」页通过 `set-metric-definition` 候选修改并经过门禁。账号权限仍是下一阶段工作。WAL 模式的 SQLite 会被明确拒绝，需要先 checkpoint 并关闭写入连接；上传上限是 8 MB。没有这些能力的地方在界面里明确标出。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
 
 ![工作台概览](docs/screenshots/phase1/overview.png)
 
@@ -82,6 +82,8 @@ pnpm holdout:eval --file=/path/outside/repo/holdout.json --out=docs/measurements
 ![失败收件箱](docs/screenshots/phase2/failure-inbox.png)
 
 ![候选回答预览](docs/screenshots/phase2/failure-preview.png)
+
+![评测历史与冻结配置](docs/screenshots/phase2/eval-history.png)
 
 更多界面截图在 [docs/screenshots/phase1](docs/screenshots/phase1)。`pnpm ui:smoke` 会启动无头 Chrome、走一遍主要页面并发起一次真实提问；需要先运行 `pnpm start`。
 
@@ -127,6 +129,7 @@ pnpm demo
 | [src/platform/memory.ts](src/platform/memory.ts) | 按工作区原子持久化最近提问与最近评测 |
 | [src/platform/dev-cases.ts](src/platform/dev-cases.ts) | 工作区开发题、澄清预期、持久化和候选失效 |
 | [src/platform/failures.ts](src/platform/failures.ts) | 失败收件箱、确定性同义词建议和候选证据链接 |
+| [src/platform/eval-history.ts](src/platform/eval-history.ts) | 只追加的评测历史、题集哈希和运行配置 |
 | [src/platform/workspaces.ts](src/platform/workspaces.ts) | 多工作区、SQLite 上传、草稿和发布 |
 | [web/src/pages/OnboardingPage.tsx](web/src/pages/OnboardingPage.tsx) | 数据源上传、草稿审核与工作区切换 |
 | [src/engine/draft.ts](src/engine/draft.ts) | 草稿业务名、同义词与指标口径编辑及校验 |
@@ -140,7 +143,7 @@ pnpm demo
 
 ## 下一阶段的三个问题
 
-1. 第一阶段平台还差草稿的字段级编辑、评测历史持久化和账号权限。补完后再扩真实客户问法、做模型交错测量和 thinking 模式对比。
+1. 第一阶段平台还差草稿的结构级编辑和账号权限；评测历史已经按工作区持久化。补完后再扩真实客户问法、做模型交错测量和 thinking 模式对比。
 2. 把“一个失败问题”交给失败挖掘流程，自动生成有证据的候选变更，再让现有门禁决定它能不能发布。这是自进化从演示走向产品的关键一步。
 3. 选一个真实数据集做基线，测执行准确率、p50 和 p95 延迟、单问成本，以及人工对本体草稿的修改量。没有这些测量，就不能对外说“够快够准”。
 

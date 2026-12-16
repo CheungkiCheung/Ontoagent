@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
 import type { MetricDefinitionValue, OntologyMutation } from '../domain/evolution.ts'
@@ -19,10 +20,11 @@ import { DraftEditError } from '../engine/draft.ts'
 import { evaluateHoldout } from '../engine/holdout.ts'
 import { FileWorkspace } from '../engine/workspace.ts'
 import { EvolutionError } from '../kernel/services.ts'
-import type { PlatformHost, PlatformRuntime } from './types.ts'
+import type { EvalHistoryEntry, PlatformHost, PlatformRuntime } from './types.ts'
 import { WorkspaceError } from './workspaces.ts'
 import { savePlatformMemory } from './memory.ts'
 import { DevCaseError } from './dev-cases.ts'
+import { appendEvalHistory, evalSetHash } from './eval-history.ts'
 import { FailureError } from './failures.ts'
 import { suggestFailureMutation } from './failures.ts'
 
@@ -519,6 +521,7 @@ export async function startPlatformServer(
         const suggestion = current ? suggestFailureMutation(failure, current) : undefined
         return { ...failure, ...(suggestion ? { suggestion } : {}) }
       }),
+      evalHistory: runtime.evalHistory.slice().reverse(),
       suggestions: runtime.suggestions.length > 0 ? runtime.suggestions : fallbackSuggestions(current),
       onboarding: runtime.draft
         ? {
@@ -653,11 +656,27 @@ export async function startPlatformServer(
         planner: runtime.planner,
         now: now(),
       })
-      runtime.lastDevRun = {
-        at: now(),
+      const at = now()
+      const historyEntry: EvalHistoryEntry = {
+        id: `run-${randomUUID().slice(0, 10)}`,
+        kind: 'dev',
+        at,
         ontologyVersion: current.version,
+        total: report.total,
+        passed: report.passed,
+        config: {
+          planner: runtime.plannerInfo,
+          ...(runtime.plannerInfo.promptVersion
+            ? { promptVersion: runtime.plannerInfo.promptVersion }
+            : {}),
+          datasetHash: evalSetHash(runtime.cases),
+          datasetLabel: 'workspace dev set',
+        },
         report,
       }
+      appendEvalHistory(ctx.ontology.workspaceDir, historyEntry)
+      runtime.evalHistory.push(historyEntry)
+      runtime.lastDevRun = { at, ontologyVersion: current.version, report }
       remember(runtime)
       sendJson(res, 200, { run: runtime.lastDevRun })
       return
@@ -682,6 +701,32 @@ export async function startPlatformServer(
         scoringVersion: HOLDOUT_SCORING_VERSION,
         ...evaluation.summary,
       }
+      const historyEntry: EvalHistoryEntry = {
+        id: `run-${randomUUID().slice(0, 10)}`,
+        kind: 'holdout',
+        at: run.at,
+        ontologyVersion: run.ontologyVersion,
+        total: run.total,
+        passed: run.passed,
+        config: {
+          planner: runtime.plannerInfo,
+          ...(runtime.plannerInfo.promptVersion
+            ? { promptVersion: runtime.plannerInfo.promptVersion }
+            : {}),
+          datasetHash: holdout.sha256,
+          datasetLabel: `${run.name} v${run.version}`,
+        },
+        summary: {
+          total: run.total,
+          passed: run.passed,
+          answerable: run.answerable,
+          clarification: run.clarification,
+          errors: run.errors,
+          byCategory: run.byCategory,
+        },
+      }
+      appendEvalHistory(ctx.ontology.workspaceDir, historyEntry)
+      runtime.evalHistory.push(historyEntry)
       runtime.lastHoldoutRun = run
       new FileWorkspace(ctx.ontology.workspaceDir).appendLedger({
         type: 'holdout/evaluated',

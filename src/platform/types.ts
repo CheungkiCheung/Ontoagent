@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { AskResult } from '../domain/agent.ts'
 import type { CandidateRecord, EvalCase, EvalReport, OntologyMutation } from '../domain/evolution.ts'
-import type { HoldoutRunRecord, LoadedHoldout } from '../domain/holdout.ts'
+import type { HoldoutRunRecord, HoldoutSummary, LoadedHoldout } from '../domain/holdout.ts'
 import type { DraftPatch, DraftTarget, Ontology, OntologyBody } from '../domain/ontology.ts'
 import type { Planner } from '../domain/query.ts'
 
@@ -10,6 +10,7 @@ export interface PlannerInfo {
   model?: string
   grounding?: string
   thinking?: string
+  promptVersion?: string
 }
 
 export interface RecentAsk {
@@ -25,6 +26,27 @@ export interface DevRun {
   at: string
   ontologyVersion: string
   report: EvalReport
+}
+
+export interface EvalRunConfig {
+  planner: PlannerInfo
+  promptVersion?: string
+  datasetHash: string
+  datasetLabel: string
+}
+
+export interface EvalHistoryEntry {
+  id: string
+  kind: 'dev' | 'holdout'
+  at: string
+  ontologyVersion: string
+  total: number
+  passed: number
+  config: EvalRunConfig
+  /** Detailed report is retained for development runs. */
+  report?: EvalReport
+  /** Holdout history only carries aggregate summary, never case details. */
+  summary?: HoldoutSummary
 }
 
 export interface OnboardingDraft {
@@ -92,6 +114,7 @@ export interface PlatformRuntime {
   recentAsks: RecentAsk[]
   lastDevRun: DevRun | null
   lastHoldoutRun: HoldoutRunRecord | null
+  evalHistory: EvalHistoryEntry[]
   failures: FailureRecord[]
   draft: OnboardingDraft | null
 }

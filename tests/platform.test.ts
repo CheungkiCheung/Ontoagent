@@ -27,6 +27,7 @@ function hostFromKernel(
     recentAsks: [],
     lastDevRun: null,
     lastHoldoutRun: null,
+    evalHistory: [],
     failures: [],
     draft: null,
   }

@@ -21,6 +21,7 @@ import { FileWorkspace } from '../engine/workspace.ts'
 import { commerceCases, commerceHints, seedCommerceDatabase } from '../examples/commerce.ts'
 import { bootDataAgentKernel } from '../kernel/index.ts'
 import { DevCaseError, createDevCase, loadDevCases, saveDevCases } from './dev-cases.ts'
+import { loadEvalHistory } from './eval-history.ts'
 import {
   FailureError,
   dismissFailure as removeFailure,
@@ -486,6 +487,7 @@ export class WorkspaceManager implements PlatformHost {
       recentAsks: memory.recentAsks,
       lastDevRun: memory.lastDevRun,
       lastHoldoutRun: memory.lastHoldoutRun,
+      evalHistory: loadEvalHistory(workspace),
       failures: loadFailures(workspace),
       draft: this.readDraft(record.id),
     }

@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { LoadedHoldout } from '../src/domain/holdout.ts'
 import type { Planner } from '../src/domain/query.ts'
-import { deepSeekPlannerFromEnv } from '../src/adapters/deepseek-planner.ts'
+import { deepSeekPlannerFromEnv, DEEPSEEK_PROMPT_VERSION } from '../src/adapters/deepseek-planner.ts'
 import { loadHoldoutFile } from '../src/engine/holdout.ts'
 import { LexicalPlanner } from '../src/engine/lexical-planner.ts'
 import { startPlatformServer } from '../src/platform/server.ts'
@@ -39,6 +39,7 @@ if (plannerChoice !== 'lexical' && process.env.DEEPSEEK_API_KEY?.trim()) {
     model: process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-v4-pro',
     grounding: process.env.DEEPSEEK_METRIC_GROUNDING === 'semantic' ? 'semantic' : 'strict',
     thinking,
+    promptVersion: DEEPSEEK_PROMPT_VERSION,
   }
 } else {
   planner = new LexicalPlanner()

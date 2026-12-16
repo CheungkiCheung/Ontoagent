@@ -262,6 +262,13 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   assert.equal(inventoryDevRun.status, 200)
   assert.equal(inventoryDevRun.body.run.report.total, 3)
   assert.equal(inventoryDevRun.body.run.report.passed, 2)
+  const historyAfterDev = await getJson(api, '/api/state')
+  assert.equal(historyAfterDev.body.evalHistory.length, 1)
+  assert.equal(historyAfterDev.body.evalHistory[0].kind, 'dev')
+  assert.equal(historyAfterDev.body.evalHistory[0].total, 3)
+  assert.equal(historyAfterDev.body.evalHistory[0].passed, 2)
+  assert.equal(historyAfterDev.body.evalHistory[0].config.datasetHash.length, 64)
+  assert.equal(historyAfterDev.body.evalHistory[0].report.results.length, 3)
   const secondCaseId = thirdCase.body.cases.find(
     (testCase: any) => testCase.question === 'How many products are there?',
   ).id as string
@@ -293,6 +300,7 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   assert.equal(lateCase.status, 200)
   const afterLateCase = await getJson(api, '/api/state')
   assert.equal(afterLateCase.body.dev.lastRun, null)
+  assert.equal(afterLateCase.body.evalHistory.length, 1)
   assert.equal(
     afterLateCase.body.candidates.find((item: any) => item.id === candidateId)?.state,
     'proposed',
@@ -342,6 +350,11 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   assert.equal(inventoryHoldoutRun.body.run.answerable.total, 1)
   assert.equal(inventoryHoldoutRun.body.run.clarification.total, 1)
   assert.equal(JSON.stringify(inventoryHoldoutRun.body).includes('库存数量合计'), false)
+  const historyAfterHoldout = await getJson(api, '/api/state')
+  assert.equal(historyAfterHoldout.body.evalHistory[0].kind, 'holdout')
+  assert.equal(historyAfterHoldout.body.evalHistory[0].config.datasetHash, boundHoldout.body.holdout.sha256)
+  assert.equal(historyAfterHoldout.body.evalHistory[0].summary.total, 2)
+  assert.equal(historyAfterHoldout.body.evalHistory[0].report, undefined)
 
   const failedAsk = await postJson(api, '/api/ask', {
     question: 'How many products are there?',
@@ -494,6 +507,7 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
     assert.equal(inventoryReloaded.holdout?.set.name, 'inventory-smoke-holdout')
     assert.equal(inventoryReloaded.holdout?.set.cases.length, 2)
     assert.equal(inventoryReloaded.cases.length, 5)
+    assert.equal(inventoryReloaded.evalHistory.length, 2)
     await reopened.activate(demoId)
   } finally {
     await reopened.dispose()

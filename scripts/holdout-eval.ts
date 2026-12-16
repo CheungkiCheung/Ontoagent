@@ -38,6 +38,7 @@ if (argument('planner') !== 'lexical' && process.env.ONTOAGENT_PLANNER !== 'lexi
     model: process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-v4-pro',
     grounding: process.env.DEEPSEEK_METRIC_GROUNDING === 'semantic' ? 'semantic' : 'strict',
     thinking: process.env.DEEPSEEK_THINKING === 'enabled' ? 'enabled' : 'disabled',
+    promptVersion: DEEPSEEK_PROMPT_VERSION,
   }
 } else {
   planner = new LexicalPlanner()
