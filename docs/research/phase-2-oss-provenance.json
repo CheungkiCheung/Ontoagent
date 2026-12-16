@@ -138,5 +138,10 @@
   "deliverables": {
     "memo": "docs/research/phase-2-oss-comparison.md",
     "provenance": "docs/research/phase-2-oss-provenance.json"
+  },
+  "phase1ReferenceCommit": {
+    "sha": "4497a884abbdb24791cff787ca439037ff4ad635",
+    "date": "2026-12-17T00:43:56+08:00",
+    "note": "Phase 1 code and documentation line references in the memo refer to this commit. It landed while this research was in progress and added draft field/metric editing; the memo reflects it."
   }
 }

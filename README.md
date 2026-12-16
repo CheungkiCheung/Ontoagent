@@ -121,6 +121,8 @@ pnpm demo
 | [web](web) | React 工作台界面 |
 | [docs/architecture.md](docs/architecture.md) | 内核边界、服务职责、数据形状和已知限制 |
 | [docs/product.md](docs/product.md) | 三个护城河的拆解、指标、路线和证伪条件 |
+| [docs/phase-2-plan.md](docs/phase-2-plan.md) | Phase 2 的护城河判断与工作顺序 |
+| [docs/research/phase-2-oss-comparison.md](docs/research/phase-2-oss-comparison.md) | 2026 NVIDIA / 阿里 OSS 源码对照 |
 | [docs/adr/0001-standalone-cordis-kernel.md](docs/adr/0001-standalone-cordis-kernel.md) | 为什么是独立 Cordis 应用，而不是 DSH 插件 |
 | [decisions.tsv](decisions.tsv) | 本次构建的决策记录 |
 
