@@ -77,6 +77,14 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   })
   assert.equal(invalid.status, 400)
   assert.equal(invalid.body.error.code, 'INVALID_SQLITE')
+  const corrupt = await postJson(api, '/api/workspaces', {
+    name: 'Corrupt header',
+    fileName: 'corrupt.sqlite',
+    dataBase64: Buffer.concat([Buffer.from('SQLite format 3\0'), Buffer.from('not a real database')]).toString('base64'),
+  })
+  assert.equal(corrupt.status, 400)
+  assert.equal(corrupt.body.error.code, 'INVALID_SQLITE')
+  assert.equal((await getJson(api, '/api/state')).body.workspaces.length, 1)
 
   const walPath = join(root, 'wal.sqlite')
   const wal = new DatabaseSync(walPath)
@@ -128,6 +136,20 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   })
   assert.equal(duplicate.status, 409)
   assert.equal(duplicate.body.error.code, 'DUPLICATE_NAME')
+
+  const draftReader = new WorkspaceManager({
+    dataDir: join(root, 'platform'),
+    planner: new LexicalPlanner(),
+    plannerInfo: { label: 'Lexical planner' },
+  })
+  await draftReader.initialize()
+  try {
+    assert.equal(draftReader.current().id, inventoryId)
+    assert.ok(draftReader.current().draft)
+    assert.equal(draftReader.current().ctx.ontology.current, undefined)
+  } finally {
+    await draftReader.dispose()
+  }
 
   const published = await postJson(api, '/api/onboarding/publish', {})
   assert.equal(published.status, 200)

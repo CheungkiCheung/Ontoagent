@@ -237,9 +237,11 @@ export class WorkspaceManager implements PlatformHost {
 
     const previousActiveId = this.activeId
     let runtime: PlatformRuntime | undefined
+    let readingInput = true
     try {
       runtime = await this.loadRuntime(record)
       const snapshot = runtime.ctx.source.snapshot()
+      readingInput = false
       if (snapshot.tables.length === 0) {
         throw new WorkspaceError('INVALID_SQLITE', '这个 SQLite 数据库里没有可读取的表。')
       }
@@ -256,6 +258,13 @@ export class WorkspaceManager implements PlatformHost {
       rmSync(directory, { recursive: true, force: true })
       this.records = this.records.filter((item) => item.id !== id)
       this.activeId = previousActiveId
+      if (readingInput && !(error instanceof WorkspaceError)) {
+        console.warn(`Could not read uploaded SQLite for workspace ${id}: ${error instanceof Error ? error.message : String(error)}`)
+        throw new WorkspaceError(
+          'INVALID_SQLITE',
+          '这个 SQLite 文件无法读取，可能已损坏，或用了当前不支持的单文件布局。',
+        )
+      }
       throw error
     }
   }
