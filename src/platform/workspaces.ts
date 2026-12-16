@@ -15,6 +15,7 @@ import type { Planner } from '../domain/query.ts'
 import { bootstrapOntology } from '../engine/bootstrap.ts'
 import { sha256 } from '../engine/digest.ts'
 import { applyDraftPatch } from '../engine/draft.ts'
+import { applyMutation } from '../engine/mutations.ts'
 import { parseHoldoutSet } from '../engine/holdout.ts'
 import { FileWorkspace } from '../engine/workspace.ts'
 import { commerceCases, commerceHints, seedCommerceDatabase } from '../examples/commerce.ts'
@@ -370,6 +371,26 @@ export class WorkspaceManager implements PlatformHost {
     failure.lastCandidateId = candidate.id
     saveFailures(runtime.ctx.ontology.workspaceDir, runtime.failures)
     return candidate
+  }
+
+  async previewFailureSolution(id: string) {
+    const runtime = this.current()
+    const failure = runtime.failures.find((item) => item.id === id)
+    if (!failure) throw new FailureError('FAILURE_NOT_FOUND', '找不到这条失败记录。')
+    const ontology = runtime.ctx.ontology.current
+    if (!ontology) {
+      throw new FailureError('NO_SUFFICIENT_EVIDENCE', '还没有发布本体，不能预览候选答案。')
+    }
+    const suggestion = suggestFailureMutation(failure, ontology)
+    if (!suggestion) {
+      throw new FailureError('NO_SUFFICIENT_EVIDENCE', '这条失败暂时没有可自动生成的变更。')
+    }
+    const after = applyMutation(ontology, suggestion.mutation)
+    return runtime.ctx.agent.askWithOntology(failure.question, {
+      ...ontology,
+      ...after,
+      version: `${ontology.version}+candidate`,
+    })
   }
 
   private afterDevSetChanged(runtime: PlatformRuntime, type: string, caseId: string): void {

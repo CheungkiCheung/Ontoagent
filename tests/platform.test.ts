@@ -76,6 +76,9 @@ function hostFromKernel(
       proposeFailure: async () => {
         throw new Error('failure inbox is not configured in this test host')
       },
+      previewFailureSolution: async () => {
+        throw new Error('failure inbox is not configured in this test host')
+      },
       deleteWorkspace: async () => {
         throw new Error('workspace deletion is not configured in this test host')
       },

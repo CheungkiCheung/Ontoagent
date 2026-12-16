@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, errorMessage } from '../api.ts'
-import type { CandidateRecord, FailureView, MutationPayload, Ontology, PlatformState } from '../types.ts'
+import type { AskResult, CandidateRecord, FailureView, MutationPayload, Ontology, PlatformState } from '../types.ts'
 import { PageHeading, Pill, InlineError, Spinner } from '../components.tsx'
 import { Icon } from '../icons.tsx'
-import { classNames, formatDate } from '../format.ts'
+import { classNames, formatDate, formatValue } from '../format.ts'
 
 type Route = 'overview' | 'ask' | 'ontology' | 'evolve' | 'evals' | 'settings'
 
@@ -25,6 +25,66 @@ function failureViewMeta(status: FailureView['status']): {
   if (status === 'needs-clarification') return { label: '需要澄清', tone: 'amber' }
   if (status === 'error') return { label: '执行失败', tone: 'red' }
   return { label: '回答不对', tone: 'red' }
+}
+
+function CandidatePreview({ result }: { result: AskResult }) {
+  if (result.status !== 'answered') {
+    return (
+      <div className="failure-preview">
+        <div className="failure-preview-head">
+          <strong>候选回答预览</strong>
+          <Pill tone={result.status === 'needs-clarification' ? 'amber' : 'red'}>
+            {result.status === 'needs-clarification' ? '仍需澄清' : '执行失败'}
+          </Pill>
+        </div>
+        <p>{result.status === 'needs-clarification' ? result.message : result.message}</p>
+        <small>这个候选没有让问题得到可确认的答案，不能把它当预期结果。</small>
+      </div>
+    )
+  }
+  const scalar = result.rows.length === 1 && result.columns.length === 1
+  return (
+    <div className="failure-preview">
+      <div className="failure-preview-head">
+        <strong>候选回答预览</strong>
+        <Pill tone="green" dot>已回答</Pill>
+        <code>{result.ontologyVersion}</code>
+      </div>
+      {scalar ? (
+        <div className="failure-preview-scalar">
+          <strong>{formatValue(result.rows[0]![result.columns[0]!.ref])}</strong>
+          <span>{result.columns[0]!.label}</span>
+        </div>
+      ) : (
+        <div className="answer-table-wrap">
+          <table className="data-table answer-table">
+            <thead>
+              <tr>
+                {result.columns.map((column) => (
+                  <th key={column.ref}>{column.label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {result.rows.map((row, index) => (
+                <tr key={index}>
+                  {result.columns.map((column) => (
+                    <td key={column.ref}>{formatValue(row[column.ref])}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <details className="trace-details">
+        <summary>查看候选计划与 SQL</summary>
+        <pre className="code-block">{result.sql}</pre>
+        <pre className="code-block">{JSON.stringify(result.plan, null, 2)}</pre>
+      </details>
+      <small>这是应用候选后的预览，尚未发布，也不是当前版本的回答。</small>
+    </div>
+  )
 }
 
 function mutationText(mutation: CandidateRecord['mutation'], ontology: Ontology | null): string {
@@ -230,6 +290,7 @@ export function EvolvePage({
   const [error, setError] = useState<string | null>(null)
   const [failureBusy, setFailureBusy] = useState<string | null>(null)
   const [failureError, setFailureError] = useState<string | null>(null)
+  const [preview, setPreview] = useState<{ failureId: string; result: AskResult } | null>(null)
 
   useEffect(() => {
     if (target || !ontology) return
@@ -384,6 +445,57 @@ export function EvolvePage({
     }
   }
 
+  const previewFailure = async (failure: FailureView) => {
+    setFailureError(null)
+    setNotice(null)
+    setFailureBusy(failure.id)
+    try {
+      const response = await api.previewFailureSolution(failure.id)
+      setPreview({ failureId: failure.id, result: response.preview })
+    } catch (cause) {
+      setFailureError(errorMessage(cause))
+    } finally {
+      setFailureBusy(null)
+    }
+  }
+
+  const confirmPreview = async (failure: FailureView) => {
+    if (!preview || preview.failureId !== failure.id || preview.result.status !== 'answered') return
+    setFailureError(null)
+    setNotice(null)
+    setFailureBusy(failure.id)
+    try {
+      const existing = state.dev.cases.find(
+        (testCase) => testCase.question.trim().toLowerCase() === failure.question.trim().toLowerCase(),
+      )
+      const expected = preview.result.rows
+      if (
+        existing &&
+        (existing.expectClarification ||
+          JSON.stringify(existing.expected ?? []) !== JSON.stringify(expected))
+      ) {
+        throw new Error('这个问题已有开发题，但预期结果与候选预览不同。请先到「评测」页移除旧开发题，再回来确认。')
+      }
+      if (!existing) await api.addDevCase({ question: failure.question, expected })
+      const proposed = await api.proposeFailure(failure.id)
+      await onRefresh()
+      setNotice('已确认候选答案并固定为开发题，正在用开发集评测…')
+      const evaluated = await api.evaluate(proposed.candidate.id)
+      await onRefresh()
+      setPreview(null)
+      setNotice(
+        evaluated.candidate.state === 'passed'
+          ? '候选通过开发集门禁。现在可以发布为新的本体版本。'
+          : '候选已评测，但没有通过门禁。',
+      )
+    } catch (cause) {
+      setFailureError(errorMessage(cause))
+      await onRefresh()
+    } finally {
+      setFailureBusy(null)
+    }
+  }
+
   return (
     <>
       <PageHeading
@@ -461,17 +573,44 @@ export function EvolvePage({
                         这条失败暂时没有确定的自动建议；可以在下面的表单里登记一个业务说法。
                       </p>
                     )}
+                    {preview?.failureId === failure.id ? (
+                      <div>
+                        <CandidatePreview result={preview.result} />
+                        {preview.result.status === 'answered' ? (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-small failure-preview-confirm"
+                            onClick={() => void confirmPreview(failure)}
+                            disabled={failureBusy !== null}
+                          >
+                            {failureBusy === failure.id
+                              ? <Spinner label="正在应用并评测" />
+                              : '确认这个答案，固定为开发题并评测'}
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                   <div className="failure-actions">
                     {failure.suggestion ? (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-small"
-                        onClick={() => void proposeFromFailure(failure)}
-                        disabled={failureBusy !== null}
-                      >
-                        {failureBusy === failure.id ? <Spinner label="正在评测" /> : '生成候选并评测'}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-small"
+                          onClick={() => void previewFailure(failure)}
+                          disabled={failureBusy !== null}
+                        >
+                          预览候选回答
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-small"
+                          onClick={() => void proposeFromFailure(failure)}
+                          disabled={failureBusy !== null}
+                        >
+                          {failureBusy === failure.id ? <Spinner label="正在评测" /> : '直接生成候选并评测'}
+                        </button>
+                      </>
                     ) : null}
                     <button
                       type="button"

@@ -2228,6 +2228,61 @@ pre {
   color: var(--muted-2) !important;
 }
 
+.failure-preview {
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.failure-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+}
+
+.failure-preview-head code {
+  color: var(--muted-2);
+  font-size: 9.5px;
+}
+
+.failure-preview p {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.failure-preview small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted-2);
+  font-size: 10px;
+}
+
+.failure-preview-scalar {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.failure-preview-scalar strong {
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.failure-preview-scalar span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.failure-preview-confirm {
+  margin-top: 8px;
+}
+
 .failure-actions {
   display: flex;
   flex: 0 0 auto;

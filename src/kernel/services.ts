@@ -206,7 +206,24 @@ export class DataAgentService extends Service {
         latencyMs: elapsed(),
       }
     }
+    return this.answerWithOntology(question, ontology, startedAt)
+  }
 
+  /**
+   * Ask against a candidate ontology without activating it. The caller is
+   * responsible for showing that result as a preview, never as the answer of
+   * the current published version.
+   */
+  async askWithOntology(question: string, ontology: Ontology): Promise<AskResult> {
+    return this.answerWithOntology(question, ontology, performance.now())
+  }
+
+  private async answerWithOntology(
+    question: string,
+    ontology: Ontology,
+    startedAt: number,
+  ): Promise<AskResult> {
+    const elapsed = () => Math.round((performance.now() - startedAt) * 100) / 100
     const ontologyBody = toOntologyBody(ontology)
     let planned: PlanResult
     try {

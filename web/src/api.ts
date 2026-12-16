@@ -97,6 +97,8 @@ export const api = {
     post<{ failures: FailureView[] }>('/api/failures/dismiss', { failureId }),
   proposeFailure: (failureId: string) =>
     post<{ candidate: CandidateRecord }>('/api/failures/propose', { failureId }),
+  previewFailureSolution: (failureId: string) =>
+    post<{ preview: AskResult }>('/api/failures/preview', { failureId }),
   createWorkspace: (input: { name: string; fileName: string; dataBase64: string }) =>
     post<{
       workspace: { id: string; name: string; sourceLabel: string }

@@ -127,7 +127,7 @@ proposed ──> passed ──> promoted
 
 候选记录保存在 workspace 的 `candidates/<id>.json`，每次状态变化都会更新。`ledger.jsonl` 只追加，记录 `ontology/published`、`ontology/activated`、`candidate/proposed`、`candidate/evaluated`、`candidate/promoted` 和 `evolution/rolled_back`。进程重启后版本、当前指针、候选和账本都能恢复。
 
-失败收件箱现在会记录 `needs-clarification`、`error` 和人工标记的 `wrong-answer`，并持久化到工作区的 `failures.json`。对 `NO_METRIC` 的澄清失败，如果问题里出现某个实体词，确定性建议器会建议给该实体的指标增加这个同义词；用户可以一键生成候选，候选证据包含 `failure:<id>`，随后仍必须走开发集前后门禁。这个建议只覆盖一条可审计的窄路径，不包含任意的 LLM 生成变更；其他失败类型由人用同义词表单处理。
+失败收件箱现在会记录 `needs-clarification`、`error` 和人工标记的 `wrong-answer`，并持久化到工作区的 `failures.json`。对 `NO_METRIC` 的澄清失败，如果问题里出现某个实体词，确定性建议器会建议给该实体的指标增加这个同义词；用户可以一键生成候选，候选证据包含 `failure:<id>`，随后仍必须走开发集前后门禁。`POST /api/failures/preview` 会先对候选本体运行同一套 planner/compiler/只读查询（`DataAgentService.askWithOntology()` 不激活候选），展示候选会怎样回答和对应的 SQL；只有用户确认这个答案后，才会把它变成一条带预期结果的开发题，再重新评测候选。这个建议只覆盖一条可审计的窄路径，不包含任意的 LLM 生成变更；其他失败类型由人用同义词表单处理。
 
 ## 持久化布局
 

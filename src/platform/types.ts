@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
+import type { AskResult } from '../domain/agent.ts'
 import type { CandidateRecord, EvalCase, EvalReport, OntologyMutation } from '../domain/evolution.ts'
 import type { HoldoutRunRecord, LoadedHoldout } from '../domain/holdout.ts'
 import type { DraftPatch, DraftTarget, Ontology, OntologyBody } from '../domain/ontology.ts'
@@ -114,5 +115,6 @@ export interface PlatformHost {
   recordFailure(input: unknown): Promise<PlatformRuntime>
   dismissFailure(id: string): Promise<PlatformRuntime>
   proposeFailure(id: string): Promise<CandidateRecord>
+  previewFailureSolution(id: string): Promise<AskResult>
   deleteWorkspace(id: string): Promise<PlatformRuntime>
 }

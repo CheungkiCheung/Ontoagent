@@ -663,6 +663,13 @@ export async function startPlatformServer(
       sendJson(res, 200, { candidate })
       return
     }
+    if (url.pathname === '/api/failures/preview' && method === 'POST') {
+      const body = await readJsonBody(req)
+      const failureId = requireString(body, 'failureId', 120)
+      const preview = await workspaces.previewFailureSolution(failureId)
+      sendJson(res, 200, { preview })
+      return
+    }
     if (url.pathname === '/api/workspaces' && method === 'GET') {
       sendJson(res, 200, { workspaces: await workspaces.list() })
       return

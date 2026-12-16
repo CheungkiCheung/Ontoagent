@@ -391,6 +391,45 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   assert.equal(wrongState.body.failures.length, 1)
   assert.equal(wrongState.body.failures[0].status, 'wrong-answer')
 
+  const stockAsk = await postJson(api, '/api/ask', {
+    question: 'How many stock moves are there?',
+  })
+  assert.equal(stockAsk.status, 200)
+  assert.equal(stockAsk.body.status, 'needs-clarification')
+  assert.equal(stockAsk.body.code, 'NO_METRIC')
+  const stockState = await getJson(api, '/api/state')
+  const stockFailure = stockState.body.failures.find(
+    (item: any) => item.question === 'How many stock moves are there?',
+  )
+  assert.ok(stockFailure)
+  assert.equal(stockFailure.suggestion.mutation.metric, 'stock_moves_count')
+  assert.equal(stockFailure.suggestion.mutation.synonym, 'stock_moves')
+
+  const previewed = await postJson(api, '/api/failures/preview', {
+    failureId: stockFailure.id,
+  })
+  assert.equal(previewed.status, 200)
+  assert.equal(previewed.body.preview.status, 'answered')
+  assert.ok('stock_moves_count' in previewed.body.preview.rows[0])
+
+  const confirmedCase = await postJson(api, '/api/dev/cases', {
+    question: 'How many stock moves are there?',
+    expected: previewed.body.preview.rows,
+  })
+  assert.equal(confirmedCase.status, 200)
+  assert.equal(confirmedCase.body.cases.length, 5)
+  const stockCandidate = await postJson(api, '/api/failures/propose', {
+    failureId: stockFailure.id,
+  })
+  assert.equal(stockCandidate.status, 200)
+  const stockEval = await postJson(api, '/api/evolution/evaluate', {
+    candidateId: stockCandidate.body.candidate.id,
+  })
+  assert.equal(stockEval.status, 200)
+  assert.equal(stockEval.body.candidate.state, 'passed')
+  assert.equal(stockEval.body.candidate.before.passed, 3)
+  assert.equal(stockEval.body.candidate.after.passed, 4)
+
   const switched = await postJson(api, '/api/workspaces/activate', { workspaceId: demoId })
   assert.equal(switched.status, 200)
   const demoState = await getJson(api, '/api/state')
@@ -427,7 +466,7 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
     const inventoryReloaded = await reopened.activate(inventoryId)
     assert.equal(inventoryReloaded.holdout?.set.name, 'inventory-smoke-holdout')
     assert.equal(inventoryReloaded.holdout?.set.cases.length, 2)
-    assert.equal(inventoryReloaded.cases.length, 4)
+    assert.equal(inventoryReloaded.cases.length, 5)
     await reopened.activate(demoId)
   } finally {
     await reopened.dispose()
