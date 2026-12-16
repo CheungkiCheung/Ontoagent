@@ -16,6 +16,8 @@ import { applyDraftPatch } from '../engine/draft.ts'
 import { FileWorkspace } from '../engine/workspace.ts'
 import { commerceCases, commerceHints, seedCommerceDatabase } from '../examples/commerce.ts'
 import { bootDataAgentKernel } from '../kernel/index.ts'
+import { DevCaseError, createDevCase, loadDevCases, saveDevCases } from './dev-cases.ts'
+import { savePlatformMemory } from './memory.ts'
 import { loadPlatformMemory } from './memory.ts'
 import type {
   CreateSqliteWorkspaceInput,
@@ -291,6 +293,50 @@ export class WorkspaceManager implements PlatformHost {
     return runtime
   }
 
+  async addDevCase(input: unknown): Promise<PlatformRuntime> {
+    const runtime = this.current()
+    const added = createDevCase(input, runtime.cases)
+    runtime.cases.push(added)
+    try {
+      saveDevCases(runtime.ctx.ontology.workspaceDir, runtime.cases)
+    } catch (error) {
+      runtime.cases.pop()
+      throw error
+    }
+    this.afterDevSetChanged(runtime, 'dev-case/added', added.id)
+    return runtime
+  }
+
+  async removeDevCase(id: string): Promise<PlatformRuntime> {
+    const runtime = this.current()
+    const index = runtime.cases.findIndex((testCase) => testCase.id === id)
+    if (index < 0) throw new DevCaseError('CASE_NOT_FOUND', '找不到这条开发题。')
+    const [removed] = runtime.cases.splice(index, 1)
+    try {
+      saveDevCases(runtime.ctx.ontology.workspaceDir, runtime.cases)
+    } catch (error) {
+      runtime.cases.splice(index, 0, removed!)
+      throw error
+    }
+    this.afterDevSetChanged(runtime, 'dev-case/removed', id)
+    return runtime
+  }
+
+  private afterDevSetChanged(runtime: PlatformRuntime, type: string, caseId: string): void {
+    runtime.lastDevRun = null
+    runtime.ctx.evolution.invalidatePendingEvaluations('The workspace dev question set changed.')
+    new FileWorkspace(runtime.ctx.ontology.workspaceDir).appendLedger({
+      type,
+      caseId,
+      count: runtime.cases.length,
+    })
+    try {
+      savePlatformMemory(runtime)
+    } catch (error) {
+      console.warn(`Could not persist workspace memory after a dev-set change: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
   async deleteWorkspace(id: string): Promise<PlatformRuntime> {
     if (id === DEMO_ID) {
       throw new WorkspaceError('PROTECTED_WORKSPACE', 'Commerce demo 是示例工作区，不能删除。')
@@ -329,10 +375,12 @@ export class WorkspaceManager implements PlatformHost {
     if (record.id === DEMO_ID && !existsSync(source)) seedCommerceDatabase(source)
     if (!existsSync(source)) throw new Error(`Source missing for workspace ${record.name}.`)
 
+    const persistedCases = loadDevCases(workspace)
+    const cases = persistedCases ?? (record.id === DEMO_ID ? structuredClone(commerceCases) : [])
     const ctx = await bootDataAgentKernel({
       workspaceDir: workspace,
       databasePath: source,
-      cases: record.id === DEMO_ID ? commerceCases : [],
+      cases,
       planner: this.options.planner,
       now: () => now(),
     })
@@ -356,7 +404,7 @@ export class WorkspaceManager implements PlatformHost {
       name: record.name,
       sourceLabel: record.sourceName,
       ctx,
-      cases: record.id === DEMO_ID ? commerceCases : [],
+      cases,
       planner: this.options.planner,
       plannerInfo: this.options.plannerInfo,
       suggestions,

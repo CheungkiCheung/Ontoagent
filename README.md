@@ -67,11 +67,13 @@ pnpm holdout:eval --file=/path/outside/repo/holdout.json --out=docs/measurements
 - 评测：运行开发集并逐题查看；配置一个不进入 Git 的私有 holdout 文件后，可以运行盲留出集并只看汇总。
 - 设置：数据源、当前 planner、模型和系统边界。
 
-最近 8 条提问、最近一次开发集结果和最近一次盲留出集汇总会按工作区原子写入 `platform-memory.json`，重启后恢复。最近一次运行之外的历史还没有页面。草稿审核已经可以修改实体/字段/指标的业务名、描述、同义词，以及指标的聚合方式和指标字段，修改会生成人工审核证据。仍然不支持修改表列结构、where 过滤、scale 或关系；每个上传工作区自己的开发题、盲留出集和账号权限也仍是下一阶段工作。WAL 模式的 SQLite 会被明确拒绝，需要先 checkpoint 并关闭写入连接；上传上限是 8 MB。没有这些能力的地方在界面里明确标出。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
+最近 8 条提问、最近一次开发集结果和最近一次盲留出集汇总会按工作区原子写入 `platform-memory.json`，重启后恢复。最近一次运行之外的历史还没有页面。草稿审核已经可以修改实体/字段/指标的业务名、描述、同义词，以及指标的聚合方式和指标字段，修改会生成人工审核证据。每个工作区现在可以把自己的问答或澄清固定成开发题，在评测页查看和移除；开发题变化会让旧候选评测结论失效。仍然不支持修改表列结构、where 过滤、scale 或关系；每个上传工作区自己的盲留出集和账号权限也仍是下一阶段工作。WAL 模式的 SQLite 会被明确拒绝，需要先 checkpoint 并关闭写入连接；上传上限是 8 MB。没有这些能力的地方在界面里明确标出。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
 
 ![工作台概览](docs/screenshots/phase1/overview.png)
 
 ![数据源与本体的未发布草稿](docs/screenshots/phase1/onboarding-draft.png)
+
+![这个工作区自己的开发题](docs/screenshots/phase2/dev-cases.png)
 
 更多界面截图在 [docs/screenshots/phase1](docs/screenshots/phase1)。`pnpm ui:smoke` 会启动无头 Chrome、走一遍主要页面并发起一次真实提问；需要先运行 `pnpm start`。
 
@@ -115,6 +117,7 @@ pnpm demo
 | [scripts/platform.ts](scripts/platform.ts) | 启动本地工作台和 Cordis 服务 |
 | [src/platform/server.ts](src/platform/server.ts) | HTTP API、静态文件与工作台状态 |
 | [src/platform/memory.ts](src/platform/memory.ts) | 按工作区原子持久化最近提问与最近评测 |
+| [src/platform/dev-cases.ts](src/platform/dev-cases.ts) | 工作区开发题、澄清预期、持久化和候选失效 |
 | [src/platform/workspaces.ts](src/platform/workspaces.ts) | 多工作区、SQLite 上传、草稿和发布 |
 | [web/src/pages/OnboardingPage.tsx](web/src/pages/OnboardingPage.tsx) | 数据源上传、草稿审核与工作区切换 |
 | [src/engine/draft.ts](src/engine/draft.ts) | 草稿业务名、同义词与指标口径编辑及校验 |

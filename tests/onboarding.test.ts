@@ -229,6 +229,75 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   const noCasesEval = await postJson(api, '/api/evals/dev/run', {})
   assert.equal(noCasesEval.status, 409)
   assert.equal(noCasesEval.body.error.code, 'NO_DEV_CASES')
+
+  const firstCase = await postJson(api, '/api/dev/cases', {
+    question: '库存数量合计 是多少？',
+    expected: [{ stock_moves_quantity_sum: 19 }],
+  })
+  assert.equal(firstCase.status, 200)
+  assert.equal(firstCase.body.cases.length, 1)
+  const secondCase = await postJson(api, '/api/dev/cases', {
+    question: 'How many products are there?',
+    expected: [{ products_count: 3 }],
+  })
+  assert.equal(secondCase.status, 200)
+  const thirdCase = await postJson(api, '/api/dev/cases', {
+    question: 'What is the inventory turnover?',
+    expectClarification: true,
+    acceptableCodes: ['NO_METRIC'],
+  })
+  assert.equal(thirdCase.status, 200)
+  assert.equal(thirdCase.body.cases.length, 3)
+  const duplicateCase = await postJson(api, '/api/dev/cases', {
+    question: '库存数量合计 是多少？',
+    expected: [{ stock_moves_quantity_sum: 19 }],
+  })
+  assert.equal(duplicateCase.status, 409)
+  assert.equal(duplicateCase.body.error.code, 'DUPLICATE_CASE')
+  const missingExpectation = await postJson(api, '/api/dev/cases', { question: 'no expectation' })
+  assert.equal(missingExpectation.status, 400)
+  assert.equal(missingExpectation.body.error.code, 'INVALID_CASE')
+
+  const inventoryDevRun = await postJson(api, '/api/evals/dev/run', {})
+  assert.equal(inventoryDevRun.status, 200)
+  assert.equal(inventoryDevRun.body.run.report.total, 3)
+  assert.equal(inventoryDevRun.body.run.report.passed, 2)
+  const secondCaseId = thirdCase.body.cases.find(
+    (testCase: any) => testCase.question === 'How many products are there?',
+  ).id as string
+  assert.ok(
+    inventoryDevRun.body.run.report.results.some(
+      (result: any) => result.id === secondCaseId && result.passed === false,
+    ),
+  )
+
+  const candidate = await postJson(api, '/api/evolution/propose', {
+    mutation: { type: 'add-metric-synonym', metric: 'products_count', synonym: 'products' },
+    reason: 'users ask how many products there are',
+    evidence: ['dev-case:How many products are there?'],
+  })
+  assert.equal(candidate.status, 200)
+  const candidateId = candidate.body.candidate.id as string
+  const evaluated = await postJson(api, '/api/evolution/evaluate', { candidateId })
+  assert.equal(evaluated.status, 200)
+  assert.equal(evaluated.body.candidate.state, 'passed')
+  assert.equal(evaluated.body.candidate.before.passed, 2)
+  assert.equal(evaluated.body.candidate.after.passed, 3)
+  assert.deepEqual(evaluated.body.candidate.improvements, [secondCaseId])
+  assert.deepEqual(evaluated.body.candidate.regressions, [])
+
+  const lateCase = await postJson(api, '/api/dev/cases', {
+    question: 'Products count 是多少？',
+    expected: [{ products_count: 3 }],
+  })
+  assert.equal(lateCase.status, 200)
+  const afterLateCase = await getJson(api, '/api/state')
+  assert.equal(afterLateCase.body.dev.lastRun, null)
+  assert.equal(
+    afterLateCase.body.candidates.find((item: any) => item.id === candidateId)?.state,
+    'proposed',
+  )
+
   const asked = await postJson(api, '/api/ask', { question: 'What is the quantity sum?' })
   assert.equal(asked.status, 200)
   assert.equal(asked.body.status, 'answered')

@@ -64,24 +64,42 @@ export async function runEval(options: RunEvalOptions): Promise<EvalReport> {
         ontology: structuredClone(body),
         now,
       })
+      const expectsClarification = testCase.expectClarification === true
       if (!planned.ok) {
+        const acceptedCode =
+          !testCase.acceptableCodes ||
+          testCase.acceptableCodes.length === 0 ||
+          testCase.acceptableCodes.includes(planned.issue.code)
+        results.push(
+          expectsClarification && acceptedCode
+            ? { id: testCase.id, passed: true }
+            : {
+                id: testCase.id,
+                passed: false,
+                detail: `${planned.issue.code}: ${planned.issue.message}`,
+              },
+        )
+        continue
+      }
+      if (expectsClarification) {
         results.push({
           id: testCase.id,
           passed: false,
-          detail: `${planned.issue.code}: ${planned.issue.message}`,
+          detail: 'Expected a clarification, but the planner returned a plan.',
         })
         continue
       }
       const compiled = compileQuery(body, planned.plan)
       const rows = source.run(compiled.sql, compiled.params)
-      const passed = compareRows(rows, testCase.expected, planned.plan.orderBy !== undefined)
+      const expected = testCase.expected ?? []
+      const passed = compareRows(rows, expected, planned.plan.orderBy !== undefined)
       results.push(
         passed
           ? { id: testCase.id, passed: true }
           : {
               id: testCase.id,
               passed: false,
-              detail: `Rows differ. Actual: ${JSON.stringify(rows)} Expected: ${JSON.stringify(testCase.expected)}`,
+              detail: `Rows differ. Actual: ${JSON.stringify(rows)} Expected: ${JSON.stringify(expected)}`,
             },
       )
     } catch (error) {

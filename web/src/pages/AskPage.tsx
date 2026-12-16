@@ -204,6 +204,9 @@ export function AskPage({
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [devCaseBusy, setDevCaseBusy] = useState<string | null>(null)
+  const [devCaseNotice, setDevCaseNotice] = useState<string | null>(null)
+  const [devCaseError, setDevCaseError] = useState<string | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const lastSeed = useRef(0)
 
@@ -256,6 +259,38 @@ export function AskPage({
       localStorage.removeItem(storageKey(workspaceId))
     } catch {
       // ignore storage failures
+    }
+  }
+
+  const isDevCase = (question: string): boolean =>
+    state.dev.cases.some(
+      (testCase) => testCase.question.trim().toLowerCase() === question.trim().toLowerCase(),
+    )
+
+  const addDevCaseFor = async (entry: ChatEntry) => {
+    const result = entry.result
+    if (result.status === 'error' || devCaseBusy) return
+    setDevCaseError(null)
+    setDevCaseNotice(null)
+    setDevCaseBusy(entry.id)
+    try {
+      const response = await api.addDevCase(
+        result.status === 'answered'
+          ? { question: result.question, expected: result.rows }
+          : {
+              question: result.question,
+              expectClarification: true,
+              acceptableCodes: [result.code],
+            },
+      )
+      setDevCaseNotice(
+        `已加入开发题。这个工作区现在有 ${response.cases.length} 条开发题，后续本体改动会用它做门禁。`,
+      )
+      await onRefresh()
+    } catch (error) {
+      setDevCaseError(errorMessage(error))
+    } finally {
+      setDevCaseBusy(null)
     }
   }
 
@@ -345,6 +380,16 @@ export function AskPage({
       ) : null}
 
       {submitError ? <div className="ask-error"><Icon name="alert" size={17} /> {submitError}</div> : null}
+      {devCaseNotice ? (
+        <div className="notice" role="status">
+          <Icon name="checkCircle" size={17} /> {devCaseNotice}
+        </div>
+      ) : null}
+      {devCaseError ? (
+        <div className="ask-error">
+          <Icon name="alert" size={17} /> {devCaseError}
+        </div>
+      ) : null}
 
       {busy ? (
         <section className="card chat-entry thinking-card" aria-live="polite">
@@ -405,6 +450,23 @@ export function AskPage({
                 onClick={() => onNavigate('evolve')}
               >
                 去改进中心登记词义 <Icon name="arrowRight" size={14} />
+              </button>
+            ) : null}
+            {entry.result.status === 'answered' || entry.result.status === 'needs-clarification' ? (
+              <button
+                type="button"
+                className="text-button answer-more"
+                onClick={() => void addDevCaseFor(entry)}
+                disabled={devCaseBusy === entry.id || isDevCase(entry.result.question)}
+                title="把当前问题与预期结果固定进这个工作区的开发题集"
+              >
+                {devCaseBusy === entry.id
+                  ? '正在加入开发题…'
+                  : isDevCase(entry.result.question)
+                    ? '已在开发题里'
+                    : entry.result.status === 'answered'
+                      ? '把这次问答固定为开发题'
+                      : '把这次澄清固定为开发题'}
               </button>
             ) : null}
           </article>

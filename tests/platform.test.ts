@@ -57,6 +57,12 @@ function hostFromKernel(
       updateDraft: async () => {
         throw new Error('draft editing is not configured in this test host')
       },
+      addDevCase: async () => {
+        throw new Error('dev cases are not configured in this test host')
+      },
+      removeDevCase: async () => {
+        throw new Error('dev cases are not configured in this test host')
+      },
       deleteWorkspace: async () => {
         throw new Error('workspace deletion is not configured in this test host')
       },

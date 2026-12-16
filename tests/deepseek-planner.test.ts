@@ -90,7 +90,7 @@ test('builds a grounded request, parses the plan, and executes it through the co
 
   const compiled = compileQuery(fixture.body, result.plan)
   const rows = fixture.source.run(compiled.sql, compiled.params)
-  assert.equal(compareRows(rows, commerceCases[0]!.expected, false), true)
+  assert.equal(compareRows(rows, commerceCases[0]!.expected ?? [], false), true)
 })
 
 test('parses clarifications and rejects malformed planner output at the boundary', () => {

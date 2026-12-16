@@ -4,6 +4,7 @@ import type {
   DevRun,
   DraftPatch,
   DraftTarget,
+  EvalCase,
   HoldoutRunRecord,
   MutationPayload,
   OnboardingDraft,
@@ -97,6 +98,10 @@ export const api = {
   publishOnboarding: () => post<{ ontology: OntologySummary }>('/api/onboarding/publish', {}),
   editOnboardingDraft: (target: DraftTarget, patch: DraftPatch) =>
     post<{ draft: OnboardingDraft }>('/api/onboarding/draft', { target, patch }),
+  addDevCase: (input: Omit<EvalCase, 'id'>) =>
+    post<{ cases: EvalCase[] }>('/api/dev/cases', input),
+  removeDevCase: (caseId: string) =>
+    post<{ cases: EvalCase[] }>('/api/dev/cases/delete', { caseId }),
 }
 
 export function errorMessage(error: unknown): string {

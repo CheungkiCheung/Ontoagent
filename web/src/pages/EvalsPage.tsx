@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, errorMessage } from '../api.ts'
-import type { PlatformState } from '../types.ts'
+import type { EvalCase, PlatformState } from '../types.ts'
 import { PageHeading, Pill, InlineError, Spinner, EmptyState } from '../components.tsx'
 import { Icon } from '../icons.tsx'
 import { formatDate } from '../format.ts'
@@ -40,14 +40,19 @@ function RunResultList({ state }: { state: PlatformState }) {
 export function EvalsPage({
   state,
   onRefresh,
+  onNavigate,
 }: {
   state: PlatformState
   onRefresh: () => Promise<void>
+  onNavigate: (route: 'ask') => void
 }) {
   const [running, setRunning] = useState(false)
   const [runningHoldout, setRunningHoldout] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [holdoutError, setHoldoutError] = useState<string | null>(null)
+  const [caseBusy, setCaseBusy] = useState<string | null>(null)
+  const [caseError, setCaseError] = useState<string | null>(null)
+  const [caseNotice, setCaseNotice] = useState<string | null>(null)
   const run = state.dev.lastRun
   const holdout = state.holdout
   const holdoutRun = holdout.lastRun ?? null
@@ -76,6 +81,31 @@ export function EvalsPage({
     } finally {
       setRunningHoldout(false)
     }
+  }
+
+  const removeCase = async (testCase: EvalCase) => {
+    if (!window.confirm(`删除这条开发题？\n\n${testCase.question}\n\n候选评测会失效，需要重新评测。`)) return
+    setCaseError(null)
+    setCaseNotice(null)
+    setCaseBusy(testCase.id)
+    try {
+      await api.removeDevCase(testCase.id)
+      await onRefresh()
+      setCaseNotice('已移除开发题；此前通过或拒绝的候选需要重新评测。')
+    } catch (cause) {
+      setCaseError(errorMessage(cause))
+    } finally {
+      setCaseBusy(null)
+    }
+  }
+
+  const expectedLabel = (testCase: EvalCase): string => {
+    if (testCase.expectClarification) {
+      return testCase.acceptableCodes?.length
+        ? `应澄清 · ${testCase.acceptableCodes.join(' / ')}`
+        : '应澄清'
+    }
+    return `${testCase.expected?.length ?? 0} 行预期结果`
   }
 
   const rate = run ? Math.round((run.report.passed / Math.max(1, run.report.total)) * 100) : null
@@ -167,6 +197,55 @@ export function EvalsPage({
         </section>
       </div>
 
+      <section className="card dev-cases-card">
+        <div className="card-head">
+          <div>
+            <p className="section-label">评测资产 · 工作区开发题</p>
+            <h2>这个工作区的开发题</h2>
+          </div>
+          <Pill tone="blue">{state.dev.cases.length} 条</Pill>
+        </div>
+        <p className="card-copy">
+          在「提问」页得到答案或澄清后，可以把这次结果固定为开发题。开发题用于调 prompt 和候选门禁；盲留出集不参与。
+        </p>
+        {caseNotice ? (
+          <div className="notice" role="status">
+            <Icon name="checkCircle" size={17} /> {caseNotice}
+          </div>
+        ) : null}
+        {caseError ? <InlineError message={caseError} /> : null}
+        {state.dev.cases.length === 0 ? (
+          <div className="dev-cases-empty">
+            <p>这个工作区还没有开发题。候选门禁不会在 0 条题上空转。</p>
+            <button type="button" className="btn btn-secondary btn-small" onClick={() => onNavigate('ask')}>
+              去提一个问题 <Icon name="arrowRight" size={14} />
+            </button>
+          </div>
+        ) : (
+          <ul className="dev-case-list">
+            {state.dev.cases.map((testCase) => (
+              <li key={testCase.id}>
+                <div>
+                  <p>{testCase.question}</p>
+                  <span>
+                    {expectedLabel(testCase)}
+                    <code>{testCase.id}</code>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="text-button workspace-delete"
+                  onClick={() => void removeCase(testCase)}
+                  disabled={caseBusy !== null}
+                >
+                  {caseBusy === testCase.id ? <Spinner label="移除中" /> : '移除'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       {run ? (
         <section className="card eval-run-card">
           <div className="eval-run-head">
@@ -219,7 +298,7 @@ export function EvalsPage({
                 : state.ontology === null
                   ? '草稿不会参与问答或评测。到「数据源」审核并发布后，才有可评测的本体。'
                   : state.dev.cases.length === 0
-                    ? '当前工作区没有开发题，不能把 0 条题当成通过。可以切换到 Commerce demo 查看已有 11 条开发题。'
+                    ? '到「提问」页得到答案或澄清后，点「固定为开发题」。有了开发题，候选门禁才有依据。'
                     : '运行一次会给每条题打分，并保留结果用于对比候选变更。'
             }
             action={

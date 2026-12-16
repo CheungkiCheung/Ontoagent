@@ -11,8 +11,12 @@ export type OntologyMutation =
 export interface EvalCase {
   id: string
   question: string
-  /** Rows use field refs and metric names as column names. */
-  expected: Array<Record<string, JsonScalar>>
+  /** Rows use field refs and metric names as column names. Omitted for clarification cases. */
+  expected?: Array<Record<string, JsonScalar>>
+  /** When true, a clarification is the expected outcome instead of an answer. */
+  expectClarification?: boolean
+  /** Optional allowed PlanningIssueCode values for an expected clarification. */
+  acceptableCodes?: string[]
 }
 
 export interface EvalCaseResult {

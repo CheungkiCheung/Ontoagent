@@ -136,7 +136,7 @@ try {
       let pass = false
       let detail: string | undefined
       if (result.status === 'answered') {
-        pass = compareRows(result.rows, testCase.expected, result.plan.orderBy !== undefined)
+        pass = compareRows(result.rows, testCase.expected ?? [], result.plan.orderBy !== undefined)
         if (!pass) detail = 'answered but rows differ from the golden result'
       } else if (result.status === 'needs-clarification') {
         detail = `${result.code}: ${result.message}`

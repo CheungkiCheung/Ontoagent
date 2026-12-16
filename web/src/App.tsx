@@ -154,7 +154,7 @@ export function App() {
       page = <EvolvePage state={state} ontology={ontology} onRefresh={load} onNavigate={navigate} />
       break
     case 'evals':
-      page = <EvalsPage state={state} onRefresh={load} />
+      page = <EvalsPage state={state} onRefresh={load} onNavigate={navigate} />
       break
     case 'settings':
       page = <SettingsPage state={state} />

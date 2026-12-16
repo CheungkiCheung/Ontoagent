@@ -309,6 +309,33 @@ export class EvolutionService extends Service {
     return [...this.candidates.values()].map(cloneRecord)
   }
 
+  /**
+   * The dev question set is the authority for candidate verdicts. When it
+   * changes, passing or rejected verdicts from the old set are no longer
+   * evidence: put them back in the queue so they must be evaluated again.
+   */
+  invalidatePendingEvaluations(reason: string): number {
+    let count = 0
+    for (const candidate of this.candidates.values()) {
+      if (candidate.state !== 'passed' && candidate.state !== 'rejected') continue
+      const previous = candidate.state
+      candidate.state = 'proposed'
+      delete candidate.before
+      delete candidate.after
+      candidate.improvements = []
+      candidate.regressions = []
+      this.workspace.saveCandidate(candidate)
+      this.workspace.appendLedger({
+        type: 'candidate/invalidated',
+        candidateId: candidate.id,
+        previousVerdict: previous,
+        reason,
+      })
+      count++
+    }
+    return count
+  }
+
   propose(
     mutation: OntologyMutation,
     meta: { reason?: string; evidence?: string[] } = {},

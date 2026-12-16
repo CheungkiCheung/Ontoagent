@@ -14,6 +14,7 @@ import { EvolutionError } from '../kernel/services.ts'
 import type { PlatformHost, PlatformRuntime } from './types.ts'
 import { WorkspaceError } from './workspaces.ts'
 import { savePlatformMemory } from './memory.ts'
+import { DevCaseError } from './dev-cases.ts'
 
 export type { PlannerInfo, RecentAsk, DevRun } from './types.ts'
 
@@ -327,6 +328,12 @@ function errorResponse(res: ServerResponse, error: unknown): void {
     sendJson(res, 400, { error: { code: error.code, message: error.message } })
     return
   }
+  if (error instanceof DevCaseError) {
+    const status =
+      error.code === 'CASE_NOT_FOUND' ? 404 : error.code === 'DUPLICATE_CASE' ? 409 : 400
+    sendJson(res, status, { error: { code: error.code, message: error.message } })
+    return
+  }
   if (error instanceof WorkspaceError) {
     const status =
       error.code === 'WORKSPACE_NOT_FOUND'
@@ -396,6 +403,8 @@ export async function startPlatformServer(
           id: testCase.id,
           question: testCase.question,
           expected: testCase.expected,
+          ...(testCase.expectClarification ? { expectClarification: true } : {}),
+          ...(testCase.acceptableCodes ? { acceptableCodes: testCase.acceptableCodes } : {}),
         })),
         lastRun: runtime.lastDevRun,
       },
@@ -568,6 +577,23 @@ export async function startPlatformServer(
       })
       remember(runtime)
       sendJson(res, 200, { run })
+      return
+    }
+    if (url.pathname === '/api/dev/cases' && method === 'GET') {
+      sendJson(res, 200, { cases: runtime.cases })
+      return
+    }
+    if (url.pathname === '/api/dev/cases' && method === 'POST') {
+      const body = await readJsonBody(req)
+      const updated = await workspaces.addDevCase(body)
+      sendJson(res, 200, { cases: updated.cases })
+      return
+    }
+    if (url.pathname === '/api/dev/cases/delete' && method === 'POST') {
+      const body = await readJsonBody(req)
+      const caseId = requireString(body, 'caseId', 120)
+      const updated = await workspaces.removeDevCase(caseId)
+      sendJson(res, 200, { cases: updated.cases })
       return
     }
     if (url.pathname === '/api/workspaces' && method === 'GET') {

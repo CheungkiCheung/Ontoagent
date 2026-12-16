@@ -2739,6 +2739,65 @@ pre {
   line-height: 1.7;
 }
 
+.dev-cases-card {
+  margin-top: 18px;
+}
+
+.dev-cases-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.dev-cases-empty p {
+  margin: 0;
+}
+
+.dev-case-list {
+  display: grid;
+  gap: 0;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dev-case-list li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-soft);
+}
+
+.dev-case-list p {
+  margin: 0 0 3px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dev-case-list span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.dev-case-list code {
+  color: var(--muted-2);
+  font-size: 9.5px;
+}
+
 .eval-set-hint {
   margin-top: 10px;
   color: var(--muted-2);

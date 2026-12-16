@@ -22,7 +22,7 @@ test('answers every reviewed baseline question through the Cordis services', asy
     assert.ok(Array.isArray(result.params))
     assert.ok(Number.isFinite(result.latencyMs))
     assert.equal(
-      compareRows(result.rows, testCase.expected, result.plan.orderBy !== undefined),
+      compareRows(result.rows, testCase.expected ?? [], result.plan.orderBy !== undefined),
       true,
       `${testCase.id}: ${JSON.stringify(result.rows)}`,
     )
