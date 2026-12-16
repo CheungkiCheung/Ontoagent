@@ -141,6 +141,7 @@ proposed ──> passed ──> promoted
       state.json
       candidates/c-<hash>.json
       ledger.jsonl
+      platform-memory.json    # 最近 8 条提问、最近一次开发集与盲留出结果
     drafts/onboarding.json     # 未发布的数据源草稿
 ```
 
@@ -150,11 +151,11 @@ proposed ──> passed ──> promoted
 
 [src/platform/workspaces.ts](../src/platform/workspaces.ts) 管理多个本地工作区：每个工作区有独立的 SQLite、workspace 目录和一个从 `bootDataAgentKernel()` 启动的 Cordis Context。`workspaces.json` 保存 activeId。`src/platform/server.ts` 的每个请求从 Host 取当前 runtime，不在领域层之外复制服务逻辑：`/api/ask` 调 `ctx.agent.ask()`，`/api/evolution/*` 调 `ctx.evolution`，`/api/ontology` 读取不可变版本。
 
-数据源页通过 `POST /api/workspaces` 上传 SQLite（JSON 里的 base64，最大 8 MB）。服务检查文件头和大小，拒绝 WAL 模式文件（主文件可能缺未写回的更改），写入该工作区的 `source.sqlite`，读取快照并生成 `drafts/onboarding.json`；这时 `ontology` 仍为空，问答拿不到草稿。审核页可以展开实体看字段、类型、角色和证据，也列出关系与指标证据。用户在数据源页调用 `POST /api/onboarding/publish`，才把草稿交给 `OntologyService.publish()` 成为 v1。`POST /api/workspaces/activate` 切换 activeId。`bootstrapOntology()` 在没有提示时只按结构推断，因此这个流程得到的是待确认草稿，不是经过业务复核的完整业务本体。
+数据源页通过 `POST /api/workspaces` 上传 SQLite（JSON 里的 base64，最大 8 MB）。服务检查文件头和大小，拒绝 WAL 模式文件（主文件可能缺未写回的更改），写入该工作区的 `source.sqlite`，读取快照并生成 `drafts/onboarding.json`；这时 `ontology` 仍为空，问答拿不到草稿。审核页可以展开实体看字段、类型、角色和证据，也列出关系与指标证据。用户在数据源页调用 `POST /api/onboarding/publish`，才把草稿交给 `OntologyService.publish()` 成为 v1。`POST /api/workspaces/activate` 切换 activeId。`POST /api/workspaces/delete` 可在确认后删除非 demo 工作区及其本机目录；Commerce demo 受保护。`bootstrapOntology()` 在没有提示时只按结构推断，因此这个流程得到的是待确认草稿，不是经过业务复核的完整业务本体。
 
 React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node 服务托管。界面用 hash 路由分为概览、数据源、提问、本体、改进、评测和设置。浏览器只和 `/api/*` 通信，模型密钥留在服务器进程。第一次打开时，平台根据本地 workspace 的当前状态显示上手进度，不伪造“已完成”的入口。`pnpm ui:smoke` 用无头 Chrome 访问七个页面并发起一次真实提问，截图存到 `.ontoagent/screenshots`。
 
-有几个状态只在对应工作区的 Node 运行时里：`recentAsks` 最近提问列表、最近一次开发集运行结果和最近一次盲留出集汇总。重启平台后它们会消失；本体版本、候选、草稿和账本仍在 workspace 里。浏览器里的提问历史也按工作区 ID 分开存。没有已发布本体时，开发集和盲留出集接口返回结构化的 `NO_ONTOLOGY`；没有开发题时开发集接口返回 `NO_DEV_CASES`，不会用 0 条题冒充评测。平台默认只监听 `127.0.0.1:4320`，没有登录或租户权限，不能直接暴露到公网。变更 API 要求 `content-type: application/json`，并拒绝 `Sec-Fetch-Site: cross-site` 或非本地的 `Origin`。这只挡住浏览器的跨站简单请求，不是用户认证。
+`recentAsks` 最近提问列表、最近一次开发集运行结果和最近一次盲留出集汇总在对应工作区的 Node runtime 里，并在每次变化后原子写入 `<workspace>/platform-memory.json`，重启后会恢复。这里只保留最近一次运行，不保存完整评测历史。浏览器里的提问历史按工作区 ID 分开存。没有已发布本体时，开发集和盲留出集接口返回结构化的 `NO_ONTOLOGY`；没有开发题时开发集接口返回 `NO_DEV_CASES`，不会用 0 条题冒充评测。平台默认只监听 `127.0.0.1:4320`，没有登录或租户权限，不能直接暴露到公网。变更 API 要求 `content-type: application/json`，并拒绝 `Sec-Fetch-Site: cross-site` 或非本地的 `Origin`。这只挡住浏览器的跨站简单请求，不是用户认证。
 
 盲留出集由 `ONTOAGENT_HOLDOUT_FILE` 或 `--holdout-file` 指定。文件不进入 Git，推荐放在工作区之外；当前本地样本放在被忽略的 `.ontoagent-private/` 目录。启动时 `loadHoldoutFile()` 在 [src/engine/holdout.ts](../src/engine/holdout.ts) 校验结构并记录 sha256。`POST /api/evals/holdout/run` 使用同一个 `ctx.agent.ask()` 运行，state 和 API 只返回 `HoldoutRunRecord` 聚合，不含题面、expected、逐题 outcome 或原因。每个类别也只报告通过数与总数。每次运行把聚合写进 workspace 的追加式账本。CLI [scripts/holdout-eval.ts](../scripts/holdout-eval.ts) 读取同一格式，默认只打印聚合 manifest。
 
@@ -187,7 +188,7 @@ React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node �
 - 只支持同义词变更。指标定义变更、关系基数变更、新增指标需要各自的验证规则。
 - 候选评测每次跑全量金问题，没有缓存、并行或分层。当前 11 条只作为开发集和门禁；盲留出集另存，不用于候选门禁。规模扩大前要拆快速回归集、留出集和客户私有集。
 - 模型实测里 `temperature: 0` 仍出现单次漏日期过滤的波动。现在只有小样本串行观察，没有交错或足够重复。
-- 本地工作台只服务一个 `127.0.0.1` 进程；没有登录或账号权限。变更接口有本地同源 JSON 校验，但没有用户认证。最近提问与最近评测只在内存里，重启会丢。数据源页只支持上传单个不超过 8 MB 的 SQLite 并生成自动草稿；草稿不支持字段级编辑或指标口径修改，没有放弃草稿、重命名或删除工作区，也没有跨源合并。
+- 本地工作台只服务一个 `127.0.0.1` 进程；没有登录或账号权限。变更接口有本地同源 JSON 校验，但没有用户认证。最近提问、最近一次开发集和盲留出结果会持久化，但完整评测历史还没有界面。数据源页只支持上传单个不超过 8 MB 的 SQLite 并生成自动草稿；草稿不支持字段级编辑或指标口径修改，没有重命名或跨源合并。
 - `ctx.isolate()` 尚未用于候选影子服务。目前先评测候选本体身体，纯函数使其不污染当前服务。
 - 没有鉴权、多租户隔离、审批工作流、连接器密钥管理、部署和可观测性。
 - Node 内置 `node:sqlite` 仍标记为 experimental。它适合当前验证，进入生产前要评估替代驱动。

@@ -86,6 +86,11 @@ export const api = {
       '/api/workspaces/activate',
       { workspaceId },
     ),
+  deleteWorkspace: (workspaceId: string) =>
+    post<{ workspace: { id: string; name: string; sourceLabel: string } }>(
+      '/api/workspaces/delete',
+      { workspaceId },
+    ),
   publishOnboarding: () => post<{ ontology: OntologySummary }>('/api/onboarding/publish', {}),
 }
 

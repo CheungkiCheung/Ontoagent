@@ -3246,6 +3246,18 @@ pre {
   white-space: nowrap;
 }
 
+.workspace-option-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.workspace-delete {
+  color: var(--red) !important;
+  font-size: 10.5px;
+}
+
 @media (max-width: 880px) {
   .onboarding-grid,
   .draft-preview-grid {

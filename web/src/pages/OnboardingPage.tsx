@@ -33,6 +33,7 @@ export function OnboardingPage({
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [switching, setSwitching] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<string | null>(null)
   const [publishing, setPublishing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [switchError, setSwitchError] = useState<string | null>(null)
@@ -112,6 +113,29 @@ export function OnboardingPage({
       setSwitchError(errorMessage(cause))
     } finally {
       setSwitching(null)
+    }
+  }
+
+  const deleteWorkspace = async (workspaceId: string, workspaceName: string) => {
+    if (
+      !window.confirm(
+        `删除工作区「${workspaceName}」？\n\n它的 SQLite 副本、本体版本、候选、账本和本机问答记录都会一起删除，不能恢复。`,
+      )
+    ) {
+      return
+    }
+    setError(null)
+    setSwitchError(null)
+    setNotice(null)
+    setDeleting(workspaceId)
+    try {
+      const remaining = await api.deleteWorkspace(workspaceId)
+      await onRefresh()
+      setNotice(`已删除「${workspaceName}」。当前工作区：${remaining.workspace.name}。`)
+    } catch (cause) {
+      setSwitchError(errorMessage(cause))
+    } finally {
+      setDeleting(null)
     }
   }
 
@@ -376,23 +400,38 @@ export function OnboardingPage({
                   {workspace.hasDraft ? ' · 草稿待审' : ''}
                 </span>
               </div>
-              {workspace.isActive ? (
-                <Pill tone="green" dot>
-                  当前
-                </Pill>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-small"
-                  onClick={() => void switchWorkspace(workspace.id, workspace.name)}
-                  disabled={switching !== null || busy || publishing}
-                >
-                  {switching === workspace.id ? <Spinner label="切换中" /> : '切换'}
-                </button>
-              )}
+              <span className="workspace-option-actions">
+                {workspace.isActive ? (
+                  <Pill tone="green" dot>
+                    当前
+                  </Pill>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-small"
+                    onClick={() => void switchWorkspace(workspace.id, workspace.name)}
+                    disabled={switching !== null || deleting !== null || busy || publishing}
+                  >
+                    {switching === workspace.id ? <Spinner label="切换中" /> : '切换'}
+                  </button>
+                )}
+                {workspace.id !== 'commerce-demo' ? (
+                  <button
+                    type="button"
+                    className="text-button workspace-delete"
+                    onClick={() => void deleteWorkspace(workspace.id, workspace.name)}
+                    disabled={deleting !== null || switching !== null || busy || publishing}
+                  >
+                    {deleting === workspace.id ? <Spinner label="删除中" /> : '删除'}
+                  </button>
+                ) : null}
+              </span>
             </li>
           ))}
         </ul>
+        <p className="eval-set-hint">
+          删除会移除这个工作区在本机的 SQLite 副本、本体版本、候选、账本和问答记录，不能恢复。Commerce demo 被保留为示例。
+        </p>
       </section>
     </>
   )

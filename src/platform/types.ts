@@ -84,4 +84,5 @@ export interface PlatformHost {
   createFromSqlite(input: CreateSqliteWorkspaceInput): Promise<PlatformRuntime>
   activate(id: string): Promise<PlatformRuntime>
   publishDraft(): Promise<PlatformRuntime>
+  deleteWorkspace(id: string): Promise<PlatformRuntime>
 }

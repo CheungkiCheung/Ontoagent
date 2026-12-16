@@ -12,6 +12,7 @@ import { FileWorkspace } from '../engine/workspace.ts'
 import { EvolutionError } from '../kernel/services.ts'
 import type { PlatformHost, PlatformRuntime } from './types.ts'
 import { WorkspaceError } from './workspaces.ts'
+import { savePlatformMemory } from './memory.ts'
 
 export type { PlannerInfo, RecentAsk, DevRun } from './types.ts'
 
@@ -271,7 +272,9 @@ function errorResponse(res: ServerResponse, error: unknown): void {
     const status =
       error.code === 'WORKSPACE_NOT_FOUND'
         ? 404
-        : error.code === 'DUPLICATE_NAME' || error.code === 'NO_DRAFT'
+        : error.code === 'DUPLICATE_NAME' ||
+            error.code === 'NO_DRAFT' ||
+            error.code === 'PROTECTED_WORKSPACE'
           ? 409
           : error.code === 'SOURCE_TOO_LARGE'
             ? 413
@@ -361,6 +364,14 @@ export async function startPlatformServer(
     }
   }
 
+  function remember(runtime: PlatformRuntime): void {
+    try {
+      savePlatformMemory(runtime)
+    } catch (error) {
+      console.error(`[platform] Could not persist workspace memory: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
   async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     const method = req.method ?? 'GET'
     const runtime = workspaces.current()
@@ -416,6 +427,7 @@ export async function startPlatformServer(
         latencyMs: result.latencyMs,
       })
       runtime.recentAsks.splice(8)
+      remember(runtime)
       sendJson(res, 200, result)
       return
     }
@@ -466,6 +478,7 @@ export async function startPlatformServer(
         ontologyVersion: current.version,
         report,
       }
+      remember(runtime)
       sendJson(res, 200, { run: runtime.lastDevRun })
       return
     }
@@ -494,6 +507,7 @@ export async function startPlatformServer(
         type: 'holdout/evaluated',
         ...run,
       })
+      remember(runtime)
       sendJson(res, 200, { run })
       return
     }
@@ -526,6 +540,15 @@ export async function startPlatformServer(
       const activated = await workspaces.activate(workspaceId)
       sendJson(res, 200, {
         workspace: { id: activated.id, name: activated.name, sourceLabel: activated.sourceLabel },
+      })
+      return
+    }
+    if (url.pathname === '/api/workspaces/delete' && method === 'POST') {
+      const body = await readJsonBody(req)
+      const workspaceId = requireString(body, 'workspaceId', 80)
+      const remaining = await workspaces.deleteWorkspace(workspaceId)
+      sendJson(res, 200, {
+        workspace: { id: remaining.id, name: remaining.name, sourceLabel: remaining.sourceLabel },
       })
       return
     }

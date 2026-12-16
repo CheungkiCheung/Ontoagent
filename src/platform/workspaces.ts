@@ -14,6 +14,7 @@ import { bootstrapOntology } from '../engine/bootstrap.ts'
 import { FileWorkspace } from '../engine/workspace.ts'
 import { commerceCases, commerceHints, seedCommerceDatabase } from '../examples/commerce.ts'
 import { bootDataAgentKernel } from '../kernel/index.ts'
+import { loadPlatformMemory } from './memory.ts'
 import type {
   CreateSqliteWorkspaceInput,
   OnboardingDraft,
@@ -36,6 +37,7 @@ type WorkspaceErrorCode =
   | 'UNSUPPORTED_WAL'
   | 'SOURCE_TOO_LARGE'
   | 'WORKSPACE_NOT_FOUND'
+  | 'PROTECTED_WORKSPACE'
   | 'NO_DRAFT'
 
 export class WorkspaceError extends Error {
@@ -278,6 +280,30 @@ export class WorkspaceManager implements PlatformHost {
     return runtime
   }
 
+  async deleteWorkspace(id: string): Promise<PlatformRuntime> {
+    if (id === DEMO_ID) {
+      throw new WorkspaceError('PROTECTED_WORKSPACE', 'Commerce demo 是示例工作区，不能删除。')
+    }
+    this.record(id)
+    const wasActive = this.activeId === id
+    let fallback: PlatformRuntime | undefined
+    if (wasActive) {
+      const fallbackRecord = this.records.find((record) => record.id === DEMO_ID && record.id !== id)
+      if (!fallbackRecord) throw new WorkspaceError('PROTECTED_WORKSPACE', '需要先保留至少一个工作区。')
+      fallback = await this.loadRuntime(fallbackRecord)
+    }
+    const runtime = this.runtimes.get(id)
+    if (runtime) {
+      this.runtimes.delete(id)
+      await runtime.ctx.fiber.dispose()
+    }
+    this.records = this.records.filter((record) => record.id !== id)
+    if (fallback) this.activeId = fallback.id
+    this.writeManifest()
+    rmSync(this.workspaceRoot(id), { recursive: true, force: true })
+    return this.current()
+  }
+
   async dispose(): Promise<void> {
     for (const runtime of this.runtimes.values()) await runtime.ctx.fiber.dispose()
     this.runtimes.clear()
@@ -313,6 +339,7 @@ export class WorkspaceManager implements PlatformHost {
             (question): question is string => Boolean(question),
           )
         : []
+    const memory = loadPlatformMemory(workspace)
     const runtime: PlatformRuntime = {
       id: record.id,
       name: record.name,
@@ -323,9 +350,9 @@ export class WorkspaceManager implements PlatformHost {
       plannerInfo: this.options.plannerInfo,
       suggestions,
       ...(record.id === DEMO_ID && this.options.holdout ? { holdout: this.options.holdout } : {}),
-      recentAsks: [],
-      lastDevRun: null,
-      lastHoldoutRun: null,
+      recentAsks: memory.recentAsks,
+      lastDevRun: memory.lastDevRun,
+      lastHoldoutRun: memory.lastHoldoutRun,
       draft: this.readDraft(record.id),
     }
     this.runtimes.set(record.id, runtime)

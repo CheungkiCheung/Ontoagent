@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -181,6 +181,13 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   assert.equal(noDraft.status, 409)
   assert.equal(noDraft.body.error.code, 'NO_DRAFT')
 
+  const demoDevRun = await postJson(api, '/api/evals/dev/run', {})
+  assert.equal(demoDevRun.status, 200)
+  assert.equal(demoDevRun.body.run.report.passed, 10)
+  const demoAsk = await postJson(api, '/api/ask', { question: '2024年各区域的订单金额' })
+  assert.equal(demoAsk.status, 200)
+  assert.equal(demoAsk.body.status, 'answered')
+
   const reopened = new WorkspaceManager({
     dataDir: join(root, 'platform'),
     planner: new LexicalPlanner(),
@@ -190,10 +197,39 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   try {
     assert.equal(reopened.current().id, demoId)
     assert.equal(reopened.current().ctx.ontology.current?.version, 'v1')
+    assert.equal(reopened.current().lastDevRun?.report.passed, 10)
+    assert.equal(reopened.current().recentAsks[0]?.question, '2024年各区域的订单金额')
     const listings = await reopened.list()
     assert.equal(listings.length, 2)
     assert.equal(listings.find((item) => item.id === inventoryId)?.ontologyVersion, 'v1')
   } finally {
     await reopened.dispose()
+  }
+
+  const activatedForDelete = await postJson(api, '/api/workspaces/activate', { workspaceId: inventoryId })
+  assert.equal(activatedForDelete.status, 200)
+  const deleted = await postJson(api, '/api/workspaces/delete', { workspaceId: inventoryId })
+  assert.equal(deleted.status, 200)
+  assert.equal(deleted.body.workspace.id, demoId)
+  const afterDelete = await getJson(api, '/api/state')
+  assert.equal(afterDelete.body.workspace.id, demoId)
+  assert.equal(afterDelete.body.workspaces.length, 1)
+  assert.equal(existsSync(join(root, 'platform', 'workspaces', inventoryId)), false)
+
+  const protectedDemo = await postJson(api, '/api/workspaces/delete', { workspaceId: demoId })
+  assert.equal(protectedDemo.status, 409)
+  assert.equal(protectedDemo.body.error.code, 'PROTECTED_WORKSPACE')
+
+  const afterDeleteReader = new WorkspaceManager({
+    dataDir: join(root, 'platform'),
+    planner: new LexicalPlanner(),
+    plannerInfo: { label: 'Lexical planner' },
+  })
+  await afterDeleteReader.initialize()
+  try {
+    assert.equal(afterDeleteReader.current().id, demoId)
+    assert.equal((await afterDeleteReader.list()).length, 1)
+  } finally {
+    await afterDeleteReader.dispose()
   }
 })

@@ -60,14 +60,14 @@ pnpm holdout:eval --file=/path/outside/repo/holdout.json --out=docs/measurements
 在浏览器里走通的路径：
 
 - 概览：上手进度、本体规模、最近提问、下一步和评测状态。
-- 数据源：上传 `.sqlite` 后生成未发布草稿，审核后发布为 v1；可以在多个本地工作区之间切换。草稿可展开实体查看字段类型、角色和证据，也能看关系与指标证据。
+- 数据源：上传 `.sqlite` 后生成未发布草稿，审核后发布为 v1；可以在多个本地工作区之间切换或删除不需要的工作区。草稿可展开实体查看字段类型、角色和证据，也能看关系与指标证据。
 - 提问：业务语言输入，结果表或单值答案；可展开指标、过滤、SQL、参数和计划。无依据的词会返回需要澄清。
 - 本体：指标、实体、关系三个视图，带业务名、同义词、内置口径和证据；可以查看历史版本并恢复。
 - 改进：给指标或字段登记同义词，候选自动跑开发集前后评测；通过后仍由人确认发布，发布后可回滚。
 - 评测：运行开发集并逐题查看；配置一个不进入 Git 的私有 holdout 文件后，可以运行盲留出集并只看汇总。
 - 设置：数据源、当前 planner、模型和系统边界。
 
-第一阶段的这一版还缺：草稿的字段级编辑和指标口径修改、草稿放弃、评测历史的磁盘持久化、账号权限。WAL 模式的 SQLite 会被明确拒绝，需要先 checkpoint 并关闭写入连接；上传上限是 8 MB。没有这些能力的地方在界面里明确标出。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
+最近 8 条提问、最近一次开发集结果和最近一次盲留出集汇总会按工作区原子写入 `platform-memory.json`，重启后恢复。最近一次运行之外的历史还没有页面。第一阶段的这一版还缺：草稿的字段级编辑和指标口径修改、每个上传工作区自己的开发题和盲留出集、账号权限。WAL 模式的 SQLite 会被明确拒绝，需要先 checkpoint 并关闭写入连接；上传上限是 8 MB。没有这些能力的地方在界面里明确标出。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
 
 ![工作台概览](docs/screenshots/phase1/overview.png)
 
@@ -114,6 +114,7 @@ pnpm demo
 | [scripts/holdout-eval.ts](scripts/holdout-eval.ts) | 读取私有盲留出集并输出聚合结果 |
 | [scripts/platform.ts](scripts/platform.ts) | 启动本地工作台和 Cordis 服务 |
 | [src/platform/server.ts](src/platform/server.ts) | HTTP API、静态文件与工作台状态 |
+| [src/platform/memory.ts](src/platform/memory.ts) | 按工作区原子持久化最近提问与最近评测 |
 | [src/platform/workspaces.ts](src/platform/workspaces.ts) | 多工作区、SQLite 上传、草稿和发布 |
 | [web/src/pages/OnboardingPage.tsx](web/src/pages/OnboardingPage.tsx) | 数据源上传、草稿审核与工作区切换 |
 | [web](web) | React 工作台界面 |

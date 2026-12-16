@@ -54,6 +54,9 @@ function hostFromKernel(
         return runtime
       },
       publishDraft: async () => runtime,
+      deleteWorkspace: async () => {
+        throw new Error('workspace deletion is not configured in this test host')
+      },
     },
   }
 }
