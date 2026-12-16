@@ -1,0 +1,495 @@
+{
+  "startedAt": "2026-12-16T15:36:07.270Z",
+  "finishedAt": "2026-12-16T15:36:24.952Z",
+  "model": "deepseek-v4-pro",
+  "thinking": "disabled",
+  "reasoningEffort": null,
+  "metricGrounding": "semantic",
+  "promptVersion": "deepseek-query-plan-v1",
+  "sample": {
+    "now": "system clock at request time",
+    "ontologyVersion": "v1"
+  },
+  "rounds": 1,
+  "cases": 11,
+  "runs": 11,
+  "passes": 11,
+  "accuracy": 1,
+  "answered": 11,
+  "clarifications": 0,
+  "errors": 0,
+  "plannerAttempts": 11,
+  "tokenTotals": {
+    "prompt": 19085,
+    "completion": 1188,
+    "cached": 18304,
+    "total": 20273
+  },
+  "latencyMs": {
+    "p50": 1630.98,
+    "p95": 1925.62,
+    "min": 1278.66,
+    "max": 1925.62
+  },
+  "caseRuns": [
+    {
+      "round": 1,
+      "id": "revenue-by-region",
+      "question": "2024年各区域的订单金额",
+      "status": "answered",
+      "pass": true,
+      "elapsedMs": 1619.77,
+      "attempts": 1,
+      "promptTokens": 1735,
+      "completionTokens": 109,
+      "cachedPromptTokens": 1664,
+      "actual": [
+        {
+          "customers.region": "华东",
+          "revenue": 1381
+        },
+        {
+          "customers.region": "华北",
+          "revenue": 226
+        },
+        {
+          "customers.region": "华南",
+          "revenue": 387
+        }
+      ],
+      "plan": {
+        "metric": "revenue",
+        "dimensions": [
+          "customers.region"
+        ],
+        "filters": [
+          {
+            "field": "orders.orderedAt",
+            "op": "gte",
+            "value": "2024-01-01"
+          },
+          {
+            "field": "orders.orderedAt",
+            "op": "lt",
+            "value": "2025-01-01"
+          }
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "id": "top-products-by-units",
+      "question": "2024年销量最高的3个商品",
+      "status": "answered",
+      "pass": true,
+      "elapsedMs": 1925.62,
+      "attempts": 1,
+      "promptTokens": 1736,
+      "completionTokens": 137,
+      "cachedPromptTokens": 1664,
+      "actual": [
+        {
+          "products.name": "无线鼠标",
+          "units_sold": 5
+        },
+        {
+          "products.name": "笔记本",
+          "units_sold": 4
+        },
+        {
+          "products.name": "机械键盘",
+          "units_sold": 3
+        }
+      ],
+      "plan": {
+        "metric": "units_sold",
+        "dimensions": [
+          "products.name"
+        ],
+        "filters": [
+          {
+            "field": "orders.orderedAt",
+            "op": "gte",
+            "value": "2024-01-01"
+          },
+          {
+            "field": "orders.orderedAt",
+            "op": "lt",
+            "value": "2025-01-01"
+          }
+        ],
+        "orderBy": {
+          "by": "metric",
+          "direction": "desc"
+        },
+        "limit": 3
+      }
+    },
+    {
+      "round": 1,
+      "id": "order-count-by-category",
+      "question": "2024年各品类的订单数",
+      "status": "answered",
+      "pass": true,
+      "elapsedMs": 1361.62,
+      "attempts": 1,
+      "promptTokens": 1736,
+      "completionTokens": 67,
+      "cachedPromptTokens": 1664,
+      "actual": [
+        {
+          "products.category": "办公",
+          "order_count": 4
+        },
+        {
+          "products.category": "电子",
+          "order_count": 4
+        },
+        {
+          "products.category": "食品",
+          "order_count": 2
+        }
+      ],
+      "plan": {
+        "metric": "order_count",
+        "dimensions": [
+          "products.category"
+        ],
+        "filters": [
+          {
+            "field": "orders.orderedAt",
+            "op": "gte",
+            "value": "2024-01-01"
+          },
+          {
+            "field": "orders.orderedAt",
+            "op": "lt",
+            "value": "2025-01-01"
+          }
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "id": "order-volume-by-category",
+      "question": "2024年各品类的订单量",
+      "status": "answered",
+      "pass": true,
+      "elapsedMs": 1662.61,
+      "attempts": 1,
+      "promptTokens": 1736,
+      "completionTokens": 107,
+      "cachedPromptTokens": 1664,
+      "actual": [
+        {
+          "products.category": "办公",
+          "order_count": 4
+        },
+        {
+          "products.category": "电子",
+          "order_count": 4
+        },
+        {
+          "products.category": "食品",
+          "order_count": 2
+        }
+      ],
+      "plan": {
+        "metric": "order_count",
+        "dimensions": [
+          "products.category"
+        ],
+        "filters": [
+          {
+            "field": "orders.orderedAt",
+            "op": "gte",
+            "value": "2024-01-01"
+          },
+          {
+            "field": "orders.orderedAt",
+            "op": "lt",
+            "value": "2025-01-01"
+          }
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "id": "ordering-customers",
+      "question": "2024年下单客户数",
+      "status": "answered",
+      "pass": true,
+      "elapsedMs": 1629.06,
+      "attempts": 1,
+      "promptTokens": 1734,
+      "completionTokens": 102,
+      "cachedPromptTokens": 1664,
+      "actual": [
+        {
+          "customers_who_ordered": 5
+        }
+      ],
+      "plan": {
+        "metric": "customers_who_ordered",
+        "filters": [
+          {
+            "field": "orders.orderedAt",
+            "op": "gte",
+            "value": "2024-01-01"
+          },
+          {
+            "field": "orders.orderedAt",
+            "op": "lt",
+            "value": "2025-01-01"
+          }
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "id": "revenue-east-china",
+      "question": "2024年华东的订单金额",
+      "status": "answered",
+      "pass": true,
+      "elapsedMs": 1630.98,
+      "attempts": 1,
+      "promptTokens": 1735,
+      "completionTokens": 132,
+      "cachedPromptTokens": 1664,
+      "actual": [
+        {
+          "revenue": 1381
+        }
+      ],
+      "plan": {
+        "metric": "revenue",
+        "dimensions": [],
+        "filters": [
+          {
+            "field": "customers.region",
+            "op": "eq",
+            "value": "华东"
+          },
+          {
+            "field": "orders.orderedAt",
+            "op": "gte",
+            "value": "2024-01-01"
+          },
+          {
+            "field": "orders.orderedAt",
+            "op": "lt",
+            "value": "2025-01-01"
+          }
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "id": "units-by-region",
+      "question": "2024年各区域的销量",
+      "status": "answered",
+      "pass": true,
+      "elapsedMs": 1822.87,
+      "attempts": 1,
+      "promptTokens": 1734,
+      "completionTokens": 110,
+      "cachedPromptTokens": 1664,
+      "actual": [
+        {
+          "customers.region": "华东",
+          "units_sold": 8
+        },
+        {
+          "customers.region": "华北",
+          "units_sold": 3
+        },
+        {
+          "customers.region": "华南",
+          "units_sold": 3
+        }
+      ],
+      "plan": {
+        "metric": "units_sold",
+        "dimensions": [
+          "customers.region"
+        ],
+        "filters": [
+          {
+            "field": "orders.orderedAt",
+            "op": "gte",
+            "value": "2024-01-01"
+          },
+          {
+            "field": "orders.orderedAt",
+            "op": "lt",
+            "value": "2025-01-01"
+          }
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "id": "order-count-by-region",
+      "question": "2024年各区域的订单数",
+      "status": "answered",
+      "pass": true,
+      "elapsedMs": 1278.66,
+      "attempts": 1,
+      "promptTokens": 1735,
+      "completionTokens": 109,
+      "cachedPromptTokens": 1664,
+      "actual": [
+        {
+          "customers.region": "华东",
+          "order_count": 4
+        },
+        {
+          "customers.region": "华北",
+          "order_count": 2
+        },
+        {
+          "customers.region": "华南",
+          "order_count": 1
+        }
+      ],
+      "plan": {
+        "metric": "order_count",
+        "dimensions": [
+          "customers.region"
+        ],
+        "filters": [
+          {
+            "field": "orders.orderedAt",
+            "op": "gte",
+            "value": "2024-01-01"
+          },
+          {
+            "field": "orders.orderedAt",
+            "op": "lt",
+            "value": "2025-01-01"
+          }
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "id": "units-by-category",
+      "question": "2024年各品类的销量",
+      "status": "answered",
+      "pass": true,
+      "elapsedMs": 1664.03,
+      "attempts": 1,
+      "promptTokens": 1735,
+      "completionTokens": 108,
+      "cachedPromptTokens": 1664,
+      "actual": [
+        {
+          "products.category": "办公",
+          "units_sold": 4
+        },
+        {
+          "products.category": "电子",
+          "units_sold": 8
+        },
+        {
+          "products.category": "食品",
+          "units_sold": 2
+        }
+      ],
+      "plan": {
+        "metric": "units_sold",
+        "dimensions": [
+          "products.category"
+        ],
+        "filters": [
+          {
+            "field": "orders.orderedAt",
+            "op": "gte",
+            "value": "2024-01-01"
+          },
+          {
+            "field": "orders.orderedAt",
+            "op": "lt",
+            "value": "2025-01-01"
+          }
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "id": "total-revenue",
+      "question": "2024年全年的订单金额",
+      "status": "answered",
+      "pass": true,
+      "elapsedMs": 1424.81,
+      "attempts": 1,
+      "promptTokens": 1735,
+      "completionTokens": 98,
+      "cachedPromptTokens": 1664,
+      "actual": [
+        {
+          "revenue": 1994
+        }
+      ],
+      "plan": {
+        "metric": "revenue",
+        "filters": [
+          {
+            "field": "orders.orderedAt",
+            "op": "gte",
+            "value": "2024-01-01"
+          },
+          {
+            "field": "orders.orderedAt",
+            "op": "lt",
+            "value": "2025-01-01"
+          }
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "id": "sales-overview",
+      "question": "2024年各区域的销售额",
+      "status": "answered",
+      "pass": true,
+      "elapsedMs": 1655.61,
+      "attempts": 1,
+      "promptTokens": 1734,
+      "completionTokens": 109,
+      "cachedPromptTokens": 1664,
+      "actual": [
+        {
+          "customers.region": "华东",
+          "revenue": 1381
+        },
+        {
+          "customers.region": "华北",
+          "revenue": 226
+        },
+        {
+          "customers.region": "华南",
+          "revenue": 387
+        }
+      ],
+      "plan": {
+        "metric": "revenue",
+        "dimensions": [
+          "customers.region"
+        ],
+        "filters": [
+          {
+            "field": "orders.orderedAt",
+            "op": "gte",
+            "value": "2024-01-01"
+          },
+          {
+            "field": "orders.orderedAt",
+            "op": "lt",
+            "value": "2025-01-01"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,5 +1,8 @@
 node_modules/
 .ontoagent/
 .pnpm-store/
+.env
+.env.local
+.env.*.local
 *.tsbuildinfo
 .DS_Store

@@ -11,17 +11,7 @@ import type {
 } from '../domain/query.ts'
 import { MAX_QUERY_ROWS } from '../domain/query.ts'
 import { preferredTimeField, reachableFrom } from './ontology-graph.ts'
-
-/**
- * Normalise text for substring matching. This planner is deliberately small:
- * it matches reviewed business terms and explicit time phrases. It is the
- * offline baseline and the deterministic fallback when no LLM planner is set.
- */
-function compact(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[\s_\-－—,，.。?？!！:：;；、'"“”‘’()（）]+/g, '')
-}
+import { compactTermText as compact } from './term-match.ts'
 
 function termsOf(metric: OntologyMetric): string[] {
   return [metric.name, metric.label, ...metric.synonyms].filter((term) => term.trim().length > 0)

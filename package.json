@@ -9,6 +9,7 @@
   },
   "scripts": {
     "demo": "tsx scripts/demo.ts",
+    "llm:eval": "tsx --env-file=.env.local scripts/llm-eval.ts",
     "test": "tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
     "check": "pnpm typecheck && pnpm test"

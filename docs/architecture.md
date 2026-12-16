@@ -88,6 +88,10 @@ interface QueryPlan {
 
 当前 planner 是 [LexicalPlanner](../src/engine/lexical-planner.ts)，离线、确定性。它做最长词匹配来选指标，用已复核的词表找维度和值过滤，解析显式的年份和月份，识别最高、最低、前 N。同一字段命中多个采样值时，只有最长值完整包含其他提到才采用最长值，否则返回 `AMBIGUOUS_FILTER`。相对时间如“去年”会返回 `UNSUPPORTED_TIME`，不会被忽略。它不认识任意自然语言，这不是长期方案。LLM planner 的输出应当是同一个 `QueryPlan`，并经过同样校验。planner 抛出的异常变成结构化的 `PLANNER_FAILED` 结果。
 
+另一个 planner 是 [DeepSeekPlanner](../src/adapters/deepseek-planner.ts)，默认关闭，不改变词法基线。它用 DeepSeek Chat Completions 的 JSON 模式，默认 `thinking: disabled`、`temperature: 0`、`max_tokens: 1200`；thinking 模式的 `max_tokens` 默认是 4096。构造选项和 `DEEPSEEK_*` 环境变量可以覆盖模型、thinking、effort、grounding、temperature、max_tokens、超时、尝试次数和重试延迟。请求包含一个系统消息，里面有本体视图、规则和 prompt 版本，用户消息包含 `now` 和问题。模型只返回两种 JSON：`plan` 或 `clarify`。解析器逐字段校验类型，再交给同一个编译器。请求在 429、5xx 或响应体读取失败时重试，默认总尝试次数为 2，超时默认 60 秒。trace 记录耗时、finish reason、token 用量和结果类别，不包含 API key。
+
+DeepSeek 的严格模式会在解析后检查指标名、标签或已列同义词是否真的出现在问题原文里，不在问题里就返回 `NO_METRIC`。这是代码层的检查，因为实测两个模型都无视了 prompt 里的同类规则。`DEEPSEEK_METRIC_GROUNDING=semantic` 可以显式关闭这个检查。严格检查目前只覆盖指标词项，维度和过滤词项还没有同等检查。实测配置、原始 JSON 和限制在 [docs/measurements/2026-12-16-deepseek-planner.md](measurements/2026-12-16-deepseek-planner.md)。
+
 `compileQuery()` 在 [src/engine/semantic-compiler.ts](../src/engine/semantic-compiler.ts) 完成所有校验与 SQL 生成。
 
 - 指标、属性、排序字段必须在本体里。
@@ -140,7 +144,7 @@ JSON 写入使用同目录临时文件再重命名，避免读者看到半写入
 
 ## 已验证的行为
 
-`pnpm check` 运行类型检查和 24 个行为测试，全部通过。测试断言可观察的答案、SQL 结果和状态。编译器测试会锁定生成的 SQL 形状和参数，因为 SQL 本身就是对外返回的可追溯产物。
+`pnpm check` 运行类型检查和 30 个行为测试，全部通过。测试断言可观察的答案、SQL 结果和状态。编译器测试会锁定生成的 SQL 形状和参数，因为 SQL 本身就是对外返回的可追溯产物。
 
 | 测试文件 | 覆盖 |
 | --- | --- |
@@ -150,16 +154,20 @@ JSON 写入使用同目录临时文件再重命名，避免读者看到半写入
 | [tests/evolution.test.ts](../tests/evolution.test.ts) | 10/11 到 11/11、拒绝回归、过期候选、账本、回滚、重启恢复 |
 | [tests/kernel.test.ts](../tests/kernel.test.ts) | 独立 Cordis 启动、四个服务、fiber 释放监听器、根 Context 释放 |
 | [tests/safety.test.ts](../tests/safety.test.ts) | 复合主键不放行反向连接、重叠采样值的具体值与澄清、planner 隔离与报错、变更评测的同类隔离 |
+| [tests/deepseek-planner.test.ts](../tests/deepseek-planner.test.ts) | JSON 请求、计划解析与编译、澄清、非法输出、重试、密钥不泄露、thinking 请求和严格指标 grounding |
 
 演示结果来自 [scripts/demo.ts](../scripts/demo.ts)：从 SQLite 快照发布 `v1`，11 条金问题通过 10 条，增加“销售额”同义指标后通过 11 条，没有回归，发布 `v2`。这 11 条同时用于选型和门禁，还没拆出留出集。这是功能回归结果，不是泛化证据，也不是性能基准。
+
+真实模型测量用 [scripts/llm-eval.ts](../scripts/llm-eval.ts) 单独运行。当前记录是单机串行、每模型 3 轮共 33 次。严格模式两模型都是 30/33，3 次失败都是 `v1` 里预期缺同义词的 `sales-overview`。它仍使用同一批 11 条题，不能当留出集结论。
 
 ## 已知限制与下一步
 
 - 只有 SQLite。下一连接器应生成同一个 `SourceSnapshot`，编译路径不随数据库品牌分叉。
-- planner 只有词法实现。接 LLM 时要在边界校验模型返回的 JSON，不能让模型返回 SQL。
+- 默认内核使用词法 planner；DeepSeek planner 要在 boot 时注入。严格 grounding 只检查指标词项，维度和过滤词项未覆盖；thinking 模式和多轮还没有实测。
 - 只支持显式年份和月份的时间过滤，没有同比、环比、时间粒度分组和多轮上下文。
 - 只支持同义词变更。指标定义变更、关系基数变更、新增指标需要各自的验证规则。
 - 候选评测每次跑全量金问题，没有缓存、并行或分层。当前 11 条同时用于选型和门禁，没有留出集。规模扩大前要拆快速回归集、留出集和客户私有集。
+- 模型实测里 `temperature: 0` 仍出现单次漏日期过滤的波动。现在只有小样本串行观察，没有交错或足够重复。
 - `ctx.isolate()` 尚未用于候选影子服务。目前先评测候选本体身体，纯函数使其不污染当前服务。
 - 没有鉴权、多租户隔离、审批工作流、连接器密钥管理、部署和可观测性。
 - Node 内置 `node:sqlite` 仍标记为 experimental。它适合当前验证，进入生产前要评估替代驱动。
