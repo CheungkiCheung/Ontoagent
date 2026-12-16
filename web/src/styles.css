@@ -2826,6 +2826,13 @@ pre {
   width: 100%;
 }
 
+.holdout-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .holdout-run-card {
   border-color: #d5e1d8;
   background: linear-gradient(115deg, #fffdf9, #f8fbf7);

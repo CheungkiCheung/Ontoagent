@@ -1,9 +1,23 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { api, errorMessage } from '../api.ts'
 import type { EvalCase, PlatformState } from '../types.ts'
 import { PageHeading, Pill, InlineError, Spinner, EmptyState } from '../components.tsx'
 import { Icon } from '../icons.tsx'
 import { formatDate } from '../format.ts'
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : ''
+      const comma = result.indexOf(',')
+      if (comma < 0) reject(new Error('无法读取这个文件。'))
+      else resolve(result.slice(comma + 1))
+    }
+    reader.onerror = () => reject(reader.error ?? new Error('无法读取这个文件。'))
+    reader.readAsDataURL(file)
+  })
+}
 
 function RunResultList({ state }: { state: PlatformState }) {
   const run = state.dev.lastRun
@@ -50,12 +64,14 @@ export function EvalsPage({
   const [runningHoldout, setRunningHoldout] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [holdoutError, setHoldoutError] = useState<string | null>(null)
+  const [bindingHoldout, setBindingHoldout] = useState(false)
   const [caseBusy, setCaseBusy] = useState<string | null>(null)
   const [caseError, setCaseError] = useState<string | null>(null)
   const [caseNotice, setCaseNotice] = useState<string | null>(null)
   const run = state.dev.lastRun
   const holdout = state.holdout
   const holdoutRun = holdout.lastRun ?? null
+  const holdoutInput = useRef<HTMLInputElement>(null)
 
   const runEval = async () => {
     setError(null)
@@ -80,6 +96,28 @@ export function EvalsPage({
       setHoldoutError(errorMessage(cause))
     } finally {
       setRunningHoldout(false)
+    }
+  }
+
+  const bindHoldoutFile = async (file: File | undefined) => {
+    if (!file) return
+    setHoldoutError(null)
+    if (file.size === 0) {
+      setHoldoutError('这个盲留出集文件是空的。')
+      return
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setHoldoutError('盲留出集文件不能超过 4 MB。')
+      return
+    }
+    setBindingHoldout(true)
+    try {
+      await api.bindHoldout(await readFileAsBase64(file))
+      await onRefresh()
+    } catch (cause) {
+      setHoldoutError(errorMessage(cause))
+    } finally {
+      setBindingHoldout(false)
     }
   }
 
@@ -174,26 +212,55 @@ export function EvalsPage({
               ? `${holdout.name ?? '盲留出集'} v${holdout.version ?? '?'} · ${holdout.caseCount ?? '?'} 条 · 哈希 ${(holdout.sha256 ?? '').slice(0, 12)}…`
               : '当前工作区没有连接盲留出集。没有它，页面上的数字只是开发集结果。'}
           </p>
-          {holdout.configured ? (
-            <div className="holdout-box">
+          <input
+            ref={holdoutInput}
+            type="file"
+            className="file-hidden"
+            accept=".json,application/json"
+            aria-label="选择盲留出集文件"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              void bindHoldoutFile(file)
+            }}
+            disabled={bindingHoldout}
+          />
+          <div className="holdout-box">
+            <div className="holdout-actions">
+              {holdout.configured ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={() => void runHoldout()}
+                  disabled={runningHoldout || !state.ontology}
+                  title={!state.ontology ? '先发布本体，才能运行盲留出集' : undefined}
+                >
+                  {runningHoldout ? <Spinner label="正在评测" /> : '运行盲留出集'}
+                  {!runningHoldout ? <Icon name="lock" size={14} /> : null}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-secondary btn-small"
-                onClick={() => void runHoldout()}
-                disabled={runningHoldout}
+                onClick={() => holdoutInput.current?.click()}
+                disabled={bindingHoldout || runningHoldout}
               >
-                {runningHoldout ? <Spinner label="正在评测" /> : '运行盲留出集'}
-                {!runningHoldout ? <Icon name="lock" size={14} /> : null}
+                {bindingHoldout ? <Spinner label="正在校验" /> : holdout.configured ? '更换盲留出集' : '上传盲留出集'}
+                {!bindingHoldout ? <Icon name="lock" size={14} /> : null}
               </button>
-              <span>只返回汇总，不显示题目和逐题结果。</span>
-              {holdoutError ? <div className="field-error">{holdoutError}</div> : null}
             </div>
-          ) : (
+            <span>
+              {holdout.configured
+                ? '只返回汇总，不显示题目和逐题结果。更换会清除旧的盲留出集汇总。'
+                : '上传 JSON 文件；绑定后这里只显示题数、版本与哈希，不显示题目。'}
+            </span>
+            {holdoutError ? <div className="field-error">{holdoutError}</div> : null}
+          </div>
+          {!holdout.configured ? (
             <p className="eval-set-hint">
-              通过 <code>ONTOAGENT_HOLDOUT_FILE</code> 或
-              <code>--holdout-file</code> 指定仓库外的文件后重启服务。
+              也可以用 <code>ONTOAGENT_HOLDOUT_FILE</code> 为 demo 指定启动时默认文件；每个工作区的日常绑定走上传。
             </p>
-          )}
+          ) : null}
         </section>
       </div>
 

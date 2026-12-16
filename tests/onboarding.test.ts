@@ -298,6 +298,51 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
     'proposed',
   )
 
+  const invalidHoldout = await postJson(api, '/api/evals/holdout/bind', {
+    dataBase64: Buffer.from(JSON.stringify({ name: 'invalid', version: '1', cases: [] })).toString('base64'),
+  })
+  assert.equal(invalidHoldout.status, 400)
+  assert.equal(invalidHoldout.body.error.code, 'INVALID_HOLDOUT')
+
+  const holdoutText = JSON.stringify({
+    name: 'inventory-smoke-holdout',
+    version: '1',
+    createdAt: '2026-12-16',
+    cases: [
+      {
+        id: 'ho-quantity',
+        question: '库存数量合计 是多少？',
+        category: 'answerable',
+        expected: [{ stock_moves_quantity_sum: 19 }],
+      },
+      {
+        id: 'ho-turnover',
+        question: 'What is the inventory turnover?',
+        category: 'unanswerable',
+        expectClarification: true,
+        acceptableCodes: ['NO_METRIC'],
+      },
+    ],
+  })
+  const boundHoldout = await postJson(api, '/api/evals/holdout/bind', {
+    dataBase64: Buffer.from(holdoutText).toString('base64'),
+  })
+  assert.equal(boundHoldout.status, 200)
+  assert.equal(boundHoldout.body.holdout.name, 'inventory-smoke-holdout')
+  assert.equal(boundHoldout.body.holdout.caseCount, 2)
+  const configuredState = await getJson(api, '/api/state')
+  assert.equal(configuredState.body.holdout.configured, true)
+  assert.equal(configuredState.body.holdout.caseCount, 2)
+  assert.equal(JSON.stringify(configuredState.body.holdout).includes('库存数量合计'), false)
+
+  const inventoryHoldoutRun = await postJson(api, '/api/evals/holdout/run', {})
+  assert.equal(inventoryHoldoutRun.status, 200)
+  assert.equal(inventoryHoldoutRun.body.run.total, 2)
+  assert.equal(inventoryHoldoutRun.body.run.passed, 2)
+  assert.equal(inventoryHoldoutRun.body.run.answerable.total, 1)
+  assert.equal(inventoryHoldoutRun.body.run.clarification.total, 1)
+  assert.equal(JSON.stringify(inventoryHoldoutRun.body).includes('库存数量合计'), false)
+
   const asked = await postJson(api, '/api/ask', { question: 'What is the quantity sum?' })
   assert.equal(asked.status, 200)
   assert.equal(asked.body.status, 'answered')
@@ -309,6 +354,7 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   assert.equal(demoState.body.workspace.id, demoId)
   assert.equal(demoState.body.ontology.version, 'v1')
   assert.equal(demoState.body.onboarding, null)
+  assert.equal(demoState.body.holdout.configured, false)
 
   const noDraft = await postJson(api, '/api/onboarding/publish', {})
   assert.equal(noDraft.status, 409)
@@ -335,6 +381,11 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
     const listings = await reopened.list()
     assert.equal(listings.length, 2)
     assert.equal(listings.find((item) => item.id === inventoryId)?.ontologyVersion, 'v1')
+    const inventoryReloaded = await reopened.activate(inventoryId)
+    assert.equal(inventoryReloaded.holdout?.set.name, 'inventory-smoke-holdout')
+    assert.equal(inventoryReloaded.holdout?.set.cases.length, 2)
+    assert.equal(inventoryReloaded.cases.length, 4)
+    await reopened.activate(demoId)
   } finally {
     await reopened.dispose()
   }

@@ -87,5 +87,6 @@ export interface PlatformHost {
   updateDraft(target: DraftTarget, patch: DraftPatch): Promise<PlatformRuntime>
   addDevCase(input: unknown): Promise<PlatformRuntime>
   removeDevCase(id: string): Promise<PlatformRuntime>
+  bindHoldout(input: unknown): Promise<PlatformRuntime>
   deleteWorkspace(id: string): Promise<PlatformRuntime>
 }

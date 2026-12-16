@@ -55,7 +55,7 @@
 ## 运行协议
 
 1. 冻结提交、prompt 版本和模型配置，写入 manifest。
-2. 只通过环境变量或启动参数传入盲留出集文件路径。文件不进入 Git，权限 600，推荐放在工作区之外。当前本地样本位于被 `.gitignore` 排除的 `.ontoagent-private/` 目录。
+2. 盲留出集通过评测页上传到当前工作区（`POST /api/evals/holdout/bind`），或由环境变量/启动参数为 demo 提供默认文件。文件不进入 Git，权限 600；工作区内的 `holdout.json` 只通过哈希与汇总进入 state/API。
 3. 运行评测，保存聚合结果和文件哈希。默认不打印题面。
 4. 若失败率超出门槛，只能汇总失败类别，不能逐题看内容。
 5. 需要修改实现时换新的 holdout 版本。旧题记为已消耗。
@@ -65,7 +65,7 @@
 ## 第一阶段的交付
 
 - 代码里所有调参、演示和候选门禁只用开发集。
-- 盲留出集读取器通过 `--file` 或 `ONTOAGENT_HOLDOUT_FILE` 加载文件，并记录文件 sha256。当前没有强制阻止把文件放在工作区内，是否进入版本库由 `.gitignore` 和操作流程保证。
+- 盲留出集读取器通过 `--file`、`ONTOAGENT_HOLDOUT_FILE` 或工作区上传加载文件，并记录文件 sha256。上传内容只保留在工作区的 `holdout.json`（600），state/API 不含题面、expected 或逐题 outcome。工作区文件优先于 demo 的默认文件。
 - 聚合报告包含可答题得分、正确澄清得分、执行错误和类别汇总。响应和平台状态不含题面、expected 或逐题 outcome。
 - 报告包含 holdout 文件版本、sha256、评分定义版本 `holdout-v1`、本体版本、planner 配置、prompt 版本（使用 DeepSeek planner 时）和提交。
 - 未达到阶段目标时，报告保持未通过，不以“样本少”改写成功。

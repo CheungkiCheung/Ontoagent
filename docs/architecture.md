@@ -136,6 +136,7 @@ proposed ──> passed ──> promoted
   workspaces.json              # activeId 和工作区列表
   workspaces/<id>/
     source.sqlite
+    holdout.json               # 这个工作区的盲留出集题面，权限 600
     workspace/                 # 版本、当前指针、候选与账本
       ontology/v1.json
       state.json
@@ -158,7 +159,7 @@ React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node �
 
 每个工作区的开发题存在 `<workspace>/dev-cases.json`，通过 `GET/POST /api/dev/cases` 与 `POST /api/dev/cases/delete` 读取、新增和移除。`EvalCase` 既可以是精确结果行，也可以期待某个澄清代码；上传库的“提问 → 固定为开发题”会记录当前结果或当前澄清。新增或移除开发题会清除最近一次开发集运行，并通过 `EvolutionService.invalidatePendingEvaluations()` 把已经 `passed/rejected` 的候选退回 `proposed`，避免用旧题集的门禁结论发布。`recentAsks` 最近提问列表、最近一次开发集运行结果和最近一次盲留出集汇总在对应工作区的 Node runtime 里，并在每次变化后原子写入 `<workspace>/platform-memory.json`，重启后会恢复。这里只保留最近一次运行，不保存完整评测历史。浏览器里的提问历史按工作区 ID 分开存。没有已发布本体时，开发集和盲留出集接口返回结构化的 `NO_ONTOLOGY`；没有开发题时开发集接口返回 `NO_DEV_CASES`，不会用 0 条题冒充评测。平台默认只监听 `127.0.0.1:4320`，没有登录或租户权限，不能直接暴露到公网。变更 API 要求 `content-type: application/json`，并拒绝 `Sec-Fetch-Site: cross-site` 或非本地的 `Origin`。这只挡住浏览器的跨站简单请求，不是用户认证。
 
-盲留出集由 `ONTOAGENT_HOLDOUT_FILE` 或 `--holdout-file` 指定。文件不进入 Git，推荐放在工作区之外；当前本地样本放在被忽略的 `.ontoagent-private/` 目录。启动时 `loadHoldoutFile()` 在 [src/engine/holdout.ts](../src/engine/holdout.ts) 校验结构并记录 sha256。`POST /api/evals/holdout/run` 使用同一个 `ctx.agent.ask()` 运行，state 和 API 只返回 `HoldoutRunRecord` 聚合，不含题面、expected、逐题 outcome 或原因。每个类别也只报告通过数与总数。每次运行把聚合写进 workspace 的追加式账本。CLI [scripts/holdout-eval.ts](../scripts/holdout-eval.ts) 读取同一格式，默认只打印聚合 manifest。
+盲留出集不再只属于 demo。在「评测」页上传 JSON 会调用 `POST /api/evals/holdout/bind`，`parseHoldoutSet()` 校验结构后原子写入当前工作区的 `holdout.json`（权限 600），state 与 API 只返回名称、版本、题数、sha256 和最近一次汇总，绝不返回题面、expected、逐题 outcome 或原因。`POST /api/evals/holdout/run` 使用同一个 `ctx.agent.ask()` 运行，只把 `HoldoutRunRecord` 聚合写进账本；重新绑定会清空旧汇总并持久化。启动时的 `ONTOAGENT_HOLDOUT_FILE` 或 `--holdout-file` 仍可给 demo 提供默认文件，已有工作区文件优先。CLI [scripts/holdout-eval.ts](../scripts/holdout-eval.ts) 读取同一格式，默认只打印聚合 manifest。
 
 ## 已验证的行为
 

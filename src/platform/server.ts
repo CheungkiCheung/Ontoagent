@@ -579,6 +579,23 @@ export async function startPlatformServer(
       sendJson(res, 200, { run })
       return
     }
+    if (url.pathname === '/api/evals/holdout/bind' && method === 'POST') {
+      const body = await readJsonBody(req, 8_000_000)
+      const dataBase64 = requireString(body, 'dataBase64', 6_000_000)
+      const updated = await workspaces.bindHoldout({ dataBase64 })
+      const holdout = updated.holdout
+      if (!holdout) throw new Error('Holdout binding did not produce a holdout.')
+      sendJson(res, 200, {
+        holdout: {
+          configured: true,
+          name: holdout.set.name,
+          version: holdout.set.version,
+          caseCount: holdout.set.cases.length,
+          sha256: holdout.sha256,
+        },
+      })
+      return
+    }
     if (url.pathname === '/api/dev/cases' && method === 'GET') {
       sendJson(res, 200, { cases: runtime.cases })
       return

@@ -48,7 +48,7 @@ pnpm start
 
 `pnpm start` 先构建 React UI，再启动本地服务。配置了 `DEEPSEEK_API_KEY` 时工作台使用 DeepSeek planner；没有 key 时自动退回离线词法 planner。`pnpm platform` 只启动 API 和静态文件。开发时先在另一个终端运行 `pnpm platform`，再运行带 API 代理的 `pnpm web:dev`。
 
-盲留出集不放进仓库。启动时用环境变量或参数指定它，工作台只显示聚合结果：
+盲留出集不放进仓库。在「评测」页把 JSON 文件上传到当前工作区，服务端会校验结构并记录 sha256；工作台只显示名称、版本、题数和哈希，不显示题面或逐题结果。也可以在启动时用环境变量或参数为 demo 指定默认文件：
 
 ```sh
 ONTOAGENT_HOLDOUT_FILE=/path/outside/repo/holdout.json pnpm platform
@@ -67,13 +67,17 @@ pnpm holdout:eval --file=/path/outside/repo/holdout.json --out=docs/measurements
 - 评测：运行开发集并逐题查看；配置一个不进入 Git 的私有 holdout 文件后，可以运行盲留出集并只看汇总。
 - 设置：数据源、当前 planner、模型和系统边界。
 
-最近 8 条提问、最近一次开发集结果和最近一次盲留出集汇总会按工作区原子写入 `platform-memory.json`，重启后恢复。最近一次运行之外的历史还没有页面。草稿审核已经可以修改实体/字段/指标的业务名、描述、同义词，以及指标的聚合方式和指标字段，修改会生成人工审核证据。每个工作区现在可以把自己的问答或澄清固定成开发题，在评测页查看和移除；开发题变化会让旧候选评测结论失效。仍然不支持修改表列结构、where 过滤、scale 或关系；每个上传工作区自己的盲留出集和账号权限也仍是下一阶段工作。WAL 模式的 SQLite 会被明确拒绝，需要先 checkpoint 并关闭写入连接；上传上限是 8 MB。没有这些能力的地方在界面里明确标出。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
+最近 8 条提问、最近一次开发集结果和最近一次盲留出集汇总会按工作区原子写入 `platform-memory.json`，重启后恢复。最近一次运行之外的历史还没有页面。草稿审核已经可以修改实体/字段/指标的业务名、描述、同义词，以及指标的聚合方式和指标字段，修改会生成人工审核证据。每个工作区现在可以把自己的问答或澄清固定成开发题，并上传自己的盲留出集；开发题或盲留出集变化会让旧候选评测或旧盲留结果失效。仍然不支持修改表列结构、where 过滤、scale 或关系；账号权限也仍是下一阶段工作。WAL 模式的 SQLite 会被明确拒绝，需要先 checkpoint 并关闭写入连接；上传上限是 8 MB。没有这些能力的地方在界面里明确标出。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
 
 ![工作台概览](docs/screenshots/phase1/overview.png)
 
 ![数据源与本体的未发布草稿](docs/screenshots/phase1/onboarding-draft.png)
 
 ![这个工作区自己的开发题](docs/screenshots/phase2/dev-cases.png)
+
+![工作区盲留出集绑定界面 smoke](docs/screenshots/phase2/holdout-bound.png)
+
+截图里用 3 条临时 smoke 题验证了绑定、运行和更换流程，不把它当作盲测结论。
 
 更多界面截图在 [docs/screenshots/phase1](docs/screenshots/phase1)。`pnpm ui:smoke` 会启动无头 Chrome、走一遍主要页面并发起一次真实提问；需要先运行 `pnpm start`。
 

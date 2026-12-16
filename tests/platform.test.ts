@@ -63,6 +63,9 @@ function hostFromKernel(
       removeDevCase: async () => {
         throw new Error('dev cases are not configured in this test host')
       },
+      bindHoldout: async () => {
+        throw new Error('holdout binding is not configured in this test host')
+      },
       deleteWorkspace: async () => {
         throw new Error('workspace deletion is not configured in this test host')
       },

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   existsSync,
+  chmodSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -12,7 +13,9 @@ import type { LoadedHoldout } from '../domain/holdout.ts'
 import type { DraftPatch, DraftTarget } from '../domain/ontology.ts'
 import type { Planner } from '../domain/query.ts'
 import { bootstrapOntology } from '../engine/bootstrap.ts'
+import { sha256 } from '../engine/digest.ts'
 import { applyDraftPatch } from '../engine/draft.ts'
+import { parseHoldoutSet } from '../engine/holdout.ts'
 import { FileWorkspace } from '../engine/workspace.ts'
 import { commerceCases, commerceHints, seedCommerceDatabase } from '../examples/commerce.ts'
 import { bootDataAgentKernel } from '../kernel/index.ts'
@@ -42,6 +45,7 @@ type WorkspaceErrorCode =
   | 'SOURCE_TOO_LARGE'
   | 'WORKSPACE_NOT_FOUND'
   | 'PROTECTED_WORKSPACE'
+  | 'INVALID_HOLDOUT'
   | 'NO_DRAFT'
 
 export class WorkspaceError extends Error {
@@ -399,6 +403,9 @@ export class WorkspaceManager implements PlatformHost {
           )
         : []
     const memory = loadPlatformMemory(workspace)
+    const holdout =
+      this.readWorkspaceHoldout(record.id) ??
+      (record.id === DEMO_ID ? this.options.holdout : undefined)
     const runtime: PlatformRuntime = {
       id: record.id,
       name: record.name,
@@ -408,7 +415,7 @@ export class WorkspaceManager implements PlatformHost {
       planner: this.options.planner,
       plannerInfo: this.options.plannerInfo,
       suggestions,
-      ...(record.id === DEMO_ID && this.options.holdout ? { holdout: this.options.holdout } : {}),
+      ...(holdout ? { holdout } : {}),
       recentAsks: memory.recentAsks,
       lastDevRun: memory.lastDevRun,
       lastHoldoutRun: memory.lastHoldoutRun,
@@ -438,6 +445,66 @@ export class WorkspaceManager implements PlatformHost {
 
   private draftFile(id: string): string {
     return join(this.workspaceRoot(id), 'drafts', 'onboarding.json')
+  }
+
+  private holdoutFile(id: string): string {
+    return join(this.workspaceRoot(id), 'holdout.json')
+  }
+
+  private readWorkspaceHoldout(id: string): LoadedHoldout | undefined {
+    const file = this.holdoutFile(id)
+    if (!existsSync(file)) return undefined
+    try {
+      const text = readFileSync(file, 'utf8')
+      return { set: parseHoldoutSet(text), sha256: sha256(text) }
+    } catch (error) {
+      console.warn(
+        `Ignored an unreadable holdout for workspace ${id}: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      return undefined
+    }
+  }
+
+  async bindHoldout(input: unknown): Promise<PlatformRuntime> {
+    if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+      throw new WorkspaceError('INVALID_HOLDOUT', 'holdout upload must be an object.')
+    }
+    const raw = (input as Record<string, unknown>).dataBase64
+    if (typeof raw !== 'string' || raw.trim().length === 0) {
+      throw new WorkspaceError('INVALID_HOLDOUT', '缺少盲留出集文件内容。')
+    }
+    const bytes = Buffer.from(raw, 'base64')
+    if (bytes.length === 0) throw new WorkspaceError('INVALID_HOLDOUT', '盲留出集文件是空的。')
+    if (bytes.length > 4 * 1024 * 1024) {
+      throw new WorkspaceError('INVALID_HOLDOUT', '盲留出集文件不能超过 4 MB。')
+    }
+    const text = bytes.toString('utf8')
+    let set
+    try {
+      set = parseHoldoutSet(text)
+    } catch (error) {
+      throw new WorkspaceError(
+        'INVALID_HOLDOUT',
+        `盲留出集文件无效：${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    const runtime = this.current()
+    const file = this.holdoutFile(runtime.id)
+    mkdirSync(dirname(file), { recursive: true })
+    const temporary = `${file}.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`
+    writeFileSync(temporary, text, { encoding: 'utf8', mode: 0o600 })
+    renameSync(temporary, file)
+    chmodSync(file, 0o600)
+    runtime.holdout = { set, sha256: sha256(text) }
+    runtime.lastHoldoutRun = null
+    try {
+      savePlatformMemory(runtime)
+    } catch (error) {
+      console.warn(
+        `Could not persist workspace memory after binding a holdout: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    return runtime
   }
 
   private readDraft(id: string): OnboardingDraft | null {

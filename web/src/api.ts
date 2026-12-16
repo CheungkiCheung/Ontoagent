@@ -80,6 +80,16 @@ export const api = {
     post<{ ontology: OntologySummary }>('/api/evolution/rollback', { version, reason }),
   runDevEval: () => post<{ run: DevRun }>('/api/evals/dev/run', {}),
   runHoldoutEval: () => post<{ run: HoldoutRunRecord }>('/api/evals/holdout/run', {}),
+  bindHoldout: (dataBase64: string) =>
+    post<{
+      holdout: {
+        configured: true
+        name: string
+        version: string
+        caseCount: number
+        sha256: string
+      }
+    }>('/api/evals/holdout/bind', { dataBase64 }),
   createWorkspace: (input: { name: string; fileName: string; dataBase64: string }) =>
     post<{
       workspace: { id: string; name: string; sourceLabel: string }
