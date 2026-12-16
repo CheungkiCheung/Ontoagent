@@ -142,9 +142,17 @@ proposed ──> passed ──> promoted
 
 JSON 写入使用同目录临时文件再重命名，避免读者看到半写入的文件。workspace 只有一个进程内的写入者。多个进程同时写、文件锁和崩溃中的候选恢复还没有实现。演示脚本会重建 `.ontoagent/demo` 这一个固定目录，测试每个用例使用独立临时目录并在结束时删除。
 
+## 本地工作台
+
+[src/platform/server.ts](../src/platform/server.ts) 在同一个 Cordis 应用之上提供本地 HTTP API 和静态文件服务。它不改变领域层：`/api/ask` 调 `ctx.agent.ask()`，`/api/evolution/*` 调 `ctx.evolution` 的 propose、evaluate、promote 和 rollback，`/api/ontology` 读取不可变版本。API 输入在这里做边界校验，错误以带 code 的 JSON 返回。
+
+React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node 服务托管。界面用 hash 路由分为概览、提问、本体、改进、评测和设置。浏览器只和 `/api/*` 通信，模型密钥留在服务器进程。第一次打开时，平台根据本地 workspace 的当前状态显示上手进度，不伪造“已完成”的入口。`pnpm ui:smoke` 用无头 Chrome 访问六个页面并发起一次真实提问，截图存到 `.ontoagent/screenshots`。
+
+有几个状态只在这个 Node 进程中：`recentAsks` 最近提问列表和最近一次开发集运行结果。重启平台后它们会消失；本体版本、候选和账本仍在 workspace 里。第一阶段的下一步会把评测运行和平台状态落盘。平台默认只监听 `127.0.0.1:4320`，没有登录或租户权限，不能直接暴露到公网。变更 API 要求 `content-type: application/json`，并拒绝 `Sec-Fetch-Site: cross-site` 或非本地的 `Origin`。这只挡住浏览器的跨站简单请求，不是用户认证。
+
 ## 已验证的行为
 
-`pnpm check` 运行类型检查和 30 个行为测试，全部通过。测试断言可观察的答案、SQL 结果和状态。编译器测试会锁定生成的 SQL 形状和参数，因为 SQL 本身就是对外返回的可追溯产物。
+`pnpm check` 运行类型检查和 33 个行为测试，全部通过。测试断言可观察的答案、SQL 结果和状态。编译器测试会锁定生成的 SQL 形状和参数，因为 SQL 本身就是对外返回的可追溯产物。
 
 | 测试文件 | 覆盖 |
 | --- | --- |
@@ -155,6 +163,7 @@ JSON 写入使用同目录临时文件再重命名，避免读者看到半写入
 | [tests/kernel.test.ts](../tests/kernel.test.ts) | 独立 Cordis 启动、四个服务、fiber 释放监听器、根 Context 释放 |
 | [tests/safety.test.ts](../tests/safety.test.ts) | 复合主键不放行反向连接、重叠采样值的具体值与澄清、planner 隔离与报错、变更评测的同类隔离 |
 | [tests/deepseek-planner.test.ts](../tests/deepseek-planner.test.ts) | JSON 请求、计划解析与编译、澄清、非法输出、重试、密钥不泄露、thinking 请求和严格指标 grounding |
+| [tests/platform.test.ts](../tests/platform.test.ts) | 工作台状态、问答 API、变更的提议/评测/发布/回滚、版本历史读取和开发集评测 |
 
 演示结果来自 [scripts/demo.ts](../scripts/demo.ts)：从 SQLite 快照发布 `v1`，11 条金问题通过 10 条，增加“销售额”同义指标后通过 11 条，没有回归，发布 `v2`。这 11 条同时用于选型和门禁，还没拆出留出集。这是功能回归结果，不是泛化证据，也不是性能基准。
 
@@ -168,6 +177,7 @@ JSON 写入使用同目录临时文件再重命名，避免读者看到半写入
 - 只支持同义词变更。指标定义变更、关系基数变更、新增指标需要各自的验证规则。
 - 候选评测每次跑全量金问题，没有缓存、并行或分层。当前 11 条同时用于选型和门禁，没有留出集。规模扩大前要拆快速回归集、留出集和客户私有集。
 - 模型实测里 `temperature: 0` 仍出现单次漏日期过滤的波动。现在只有小样本串行观察，没有交错或足够重复。
+- 本地工作台只服务一个 `127.0.0.1` 进程；没有登录或账号权限。变更接口有本地同源 JSON 校验，但没有用户认证。最近提问与最近评测只在内存里，重启会丢。任意 SQLite 的接入界面和盲留出集运行器还没有进入平台。
 - `ctx.isolate()` 尚未用于候选影子服务。目前先评测候选本体身体，纯函数使其不污染当前服务。
 - 没有鉴权、多租户隔离、审批工作流、连接器密钥管理、部署和可观测性。
 - Node 内置 `node:sqlite` 仍标记为 experimental。它适合当前验证，进入生产前要评估替代驱动。

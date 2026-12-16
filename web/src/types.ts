@@ -1,0 +1,69 @@
+import type { AskResult } from '../../src/domain/agent.ts'
+import type { CandidateRecord, EvalCase, EvalReport } from '../../src/domain/evolution.ts'
+import type { Ontology } from '../../src/domain/ontology.ts'
+
+export type { AskResult, CandidateRecord, EvalCase, EvalReport, Ontology }
+
+export interface VersionMeta {
+  version: string
+  createdAt: string
+  parent?: string
+  reason?: string
+}
+
+export interface VersionRow extends VersionMeta {
+  isActive: boolean
+}
+
+export interface OntologySummary extends VersionMeta {
+  counts: { entities: number; relations: number; metrics: number; properties: number }
+}
+
+export interface PlannerInfo {
+  label: string
+  model?: string
+  grounding?: string
+  thinking?: string
+}
+
+export interface RecentAsk {
+  at: string
+  question: string
+  status: 'answered' | 'needs-clarification' | 'error'
+  code?: string
+  latencyMs: number
+  ontologyVersion?: string
+}
+
+export interface DevRun {
+  at: string
+  ontologyVersion: string
+  report: EvalReport
+}
+
+export interface PlatformState {
+  workspace: { name: string; sourceLabel: string }
+  planner: PlannerInfo
+  ontology: OntologySummary | null
+  versions: VersionRow[]
+  candidates: CandidateRecord[]
+  dev: { cases: EvalCase[]; lastRun: DevRun | null }
+  holdout: { configured: boolean }
+  recentAsks: RecentAsk[]
+  suggestions: string[]
+}
+
+export interface PlatformOntologyResponse {
+  ontology: Ontology
+  activeVersion: string | null
+  versions: VersionRow[]
+}
+
+export interface AskSeed {
+  question: string
+  nonce: number
+}
+
+export type MutationPayload =
+  | { type: 'add-metric-synonym'; metric: string; synonym: string }
+  | { type: 'add-property-synonym'; entity: string; property: string; synonym: string }

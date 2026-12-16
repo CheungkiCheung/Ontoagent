@@ -45,7 +45,7 @@ export class LexicalPlanner implements Planner {
     const { question, ontology: body } = request
     const normalized = compact(question)
     if (!normalized) {
-      return reject('INVALID_QUESTION', 'The question is empty.')
+      return reject('INVALID_QUESTION', '问题不能为空。')
     }
 
     const metricHits: Array<{ metric: OntologyMetric; term: string; length: number }> = []
@@ -56,8 +56,8 @@ export class LexicalPlanner implements Planner {
     if (metricHits.length === 0) {
       return reject(
         'NO_METRIC',
-        'No reviewed metric matches this question.',
-        `Known metrics: ${Object.values(body.metrics).map((metric) => metric.label).join(', ')}`,
+        '没有找到与这个问题匹配的已复核指标。',
+        `已复核指标：${Object.values(body.metrics).map((metric) => metric.label).join(', ')}`,
       )
     }
     const longest = Math.max(...metricHits.map((hit) => hit.length))
@@ -65,12 +65,12 @@ export class LexicalPlanner implements Planner {
     if (bestHits.length > 1) {
       return reject(
         'AMBIGUOUS_METRIC',
-        `"${bestHits[0]!.term}" matches more than one metric: ${bestHits.map((hit) => hit.metric.name).join(', ')}.`,
+        `“${bestHits[0]!.term}”同时匹配多个指标：${bestHits.map((hit) => hit.metric.name).join(', ')}。`,
       )
     }
     const metric = bestHits[0]!.metric
     if (!body.entities[metric.entity]) {
-      return reject('NO_METRIC', `Metric ${metric.name} points at an unknown entity.`)
+      return reject('NO_METRIC', `指标 ${metric.name} 指向不存在的实体。`)
     }
     const reachable = reachableFrom(body, metric.entity)
 
@@ -102,8 +102,8 @@ export class LexicalPlanner implements Planner {
           if (!longestCompact.includes(compact(shorter)) || remainder.includes(compact(shorter))) {
             return reject(
               'AMBIGUOUS_FILTER',
-              `This question matches several ${property.label} values: ${matchedValues.join(', ')}.`,
-              `Use one value from ${property.label} in a question.`,
+              `这个问题同时匹配多个${property.label}值：${matchedValues.join(', ')}。`,
+              `请把问题收窄到一个${property.label}值。`,
             )
           }
         }
@@ -121,13 +121,13 @@ export class LexicalPlanner implements Planner {
       const year = Number(yearMonth[1])
       const month = yearMonth[2] ? Number(yearMonth[2]) : undefined
       if (year < 1900 || year > 2100 || (month !== undefined && (month < 1 || month > 12))) {
-        return reject('UNSUPPORTED_TIME', `The time phrase "${yearMonth[0]}" is not a valid period.`)
+        return reject('UNSUPPORTED_TIME', `时间表达“${yearMonth[0]}”不是有效的时间范围。`)
       }
       timeField = preferredTimeField(body, metric.entity)
       if (!timeField) {
         return reject(
           'UNSUPPORTED_TIME',
-          `Metric ${metric.name} has no time field reachable without multiplying rows.`,
+          `指标 ${metric.name} 没有可安全到达的时间字段，无法解析这个时间范围。`,
         )
       }
       let start: string
@@ -144,7 +144,7 @@ export class LexicalPlanner implements Planner {
     } else if (/(今年|去年|明年|本月|上月|本季度|上季度|thisyear|lastyear|thismonth)/.test(normalized)) {
       return reject(
         'UNSUPPORTED_TIME',
-        'Relative time phrases need the LLM planner. Use an explicit year or month in this slice.',
+        '当前词法 planner 不支持相对时间，请改用明确的年份或月份。',
       )
     }
 
@@ -159,8 +159,8 @@ export class LexicalPlanner implements Planner {
         if (!reachable.has(entity.name)) {
           return reject(
             'UNREACHABLE_FIELD',
-            `"${term}" maps to ${field}, which cannot be joined to metric ${metric.name} without multiplying rows.`,
-            `Ask for a metric defined on ${entity.name}, or narrow the question to a reachable dimension.`,
+            `“${term}”对应 ${field}，但从指标 ${metric.name} 连接过去会放大行数，编译器不会放行。`,
+            `请提问 ${entity.name} 上定义的指标，或换成可安全到达的维度。`,
           )
         }
         if (!dimensions.includes(field)) dimensions.push(field)
@@ -175,7 +175,7 @@ export class LexicalPlanner implements Planner {
     if (topMatch) {
       const candidateLimit = Number(topMatch[1])
       if (!Number.isInteger(candidateLimit) || candidateLimit < 1 || candidateLimit > MAX_QUERY_ROWS) {
-        return reject('INVALID_LIMIT', `The requested row count must be from 1 to ${MAX_QUERY_ROWS}.`)
+        return reject('INVALID_LIMIT', `请求的行数必须在 1 到 ${MAX_QUERY_ROWS} 之间。`)
       }
       limit = candidateLimit
     }

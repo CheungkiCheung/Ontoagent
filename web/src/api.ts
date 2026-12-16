@@ -1,0 +1,83 @@
+import type {
+  AskResult,
+  CandidateRecord,
+  DevRun,
+  MutationPayload,
+  PlatformOntologyResponse,
+  PlatformState,
+  VersionRow,
+  OntologySummary,
+} from './types.ts'
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly code: string
+
+  constructor(status: number, code: string, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(path, init)
+  } catch {
+    throw new ApiError(0, 'NETWORK', '无法连接到 OntoAgent 服务。确认 pnpm platform 仍在运行。')
+  }
+  let payload: unknown = null
+  try {
+    payload = await response.json()
+  } catch {
+    // A failed non-API response is handled below with its status code.
+  }
+  if (!response.ok) {
+    const error = payload && typeof payload === 'object' && 'error' in payload
+      ? (payload as { error?: { code?: string; message?: string } }).error
+      : undefined
+    throw new ApiError(
+      response.status,
+      error?.code ?? 'REQUEST_FAILED',
+      error?.message ?? `请求失败（HTTP ${response.status}）`,
+    )
+  }
+  return payload as T
+}
+
+function post<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export const api = {
+  state: () => request<PlatformState>('/api/state'),
+  ontology: (version?: string) =>
+    request<PlatformOntologyResponse>(
+      version ? `/api/ontology?version=${encodeURIComponent(version)}` : '/api/ontology',
+    ),
+  ask: (question: string) => post<AskResult>('/api/ask', { question }),
+  propose: (input: { mutation: MutationPayload; reason?: string; evidence?: string[] }) =>
+    post<{ candidate: CandidateRecord }>('/api/evolution/propose', input),
+  evaluate: (candidateId: string) =>
+    post<{ candidate: CandidateRecord }>('/api/evolution/evaluate', { candidateId }),
+  promote: (candidateId: string) =>
+    post<{
+      candidate: CandidateRecord
+      ontology: OntologySummary
+    }>('/api/evolution/promote', { candidateId }),
+  rollback: (version: string, reason?: string) =>
+    post<{ ontology: OntologySummary }>('/api/evolution/rollback', { version, reason }),
+  runDevEval: () => post<{ run: DevRun }>('/api/evals/dev/run', {}),
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) return error.message
+  if (error instanceof Error) return error.message
+  return String(error)
+}

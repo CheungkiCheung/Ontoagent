@@ -1,0 +1,492 @@
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
+import { api, errorMessage } from '../api.ts'
+import type { CandidateRecord, MutationPayload, Ontology, PlatformState } from '../types.ts'
+import { PageHeading, Pill, InlineError, Spinner } from '../components.tsx'
+import { Icon } from '../icons.tsx'
+import { classNames, formatDate } from '../format.ts'
+
+type Route = 'overview' | 'ask' | 'ontology' | 'evolve' | 'evals' | 'settings'
+
+const STATE_META: Record<
+  CandidateRecord['state'],
+  { label: string; tone: 'neutral' | 'green' | 'red' | 'blue' }
+> = {
+  proposed: { label: '等待评测', tone: 'neutral' },
+  passed: { label: '已通过 · 待发布', tone: 'green' },
+  rejected: { label: '未通过门禁', tone: 'red' },
+  promoted: { label: '已发布', tone: 'blue' },
+}
+
+function mutationText(mutation: CandidateRecord['mutation'], ontology: Ontology | null): string {
+  if (mutation.type === 'add-metric-synonym') {
+    const label = ontology?.metrics[mutation.metric]?.label
+    return label
+      ? `给指标「${label}」增加同义词「${mutation.synonym}」`
+      : `给指标 ${mutation.metric} 增加同义词「${mutation.synonym}」`
+  }
+  const label = ontology?.entities[mutation.entity]?.properties[mutation.property]?.label
+  return label
+    ? `给字段「${label}」增加同义词「${mutation.synonym}」`
+    : `给字段 ${mutation.entity}.${mutation.property} 增加同义词「${mutation.synonym}」`
+}
+
+function GateBlock({ candidate }: { candidate: CandidateRecord }) {
+  if (!candidate.before || !candidate.after) {
+    return <p className="gate-pending">还没有评测结果。发布前必须用开发集做一次前后对比。</p>
+  }
+  const before = candidate.before
+  const after = candidate.after
+  return (
+    <div className="gate-block">
+      <div className="gate-score">
+        <span>变更前</span>
+        <strong>
+          {before.passed}
+          <small>/{before.total}</small>
+        </strong>
+      </div>
+      <span className="gate-arrow" aria-hidden="true">
+        <Icon name="arrowRight" size={19} />
+      </span>
+      <div className={classNames('gate-score', after.passed > before.passed && 'gain')}>
+        <span>变更后</span>
+        <strong>
+          {after.passed}
+          <small>/{after.total}</small>
+        </strong>
+      </div>
+      <div className="gate-notes">
+        {candidate.improvements.length > 0 ? (
+          <span className="gate-improved">
+            +{candidate.improvements.length} 改进
+          </span>
+        ) : (
+          <span className="muted">没有新增通过</span>
+        )}
+        {candidate.regressions.length > 0 ? (
+          <span className="gate-regressed">−{candidate.regressions.length} 回归</span>
+        ) : (
+          <span className="muted">没有回归</span>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function CandidateCard({
+  candidate,
+  ontology,
+  busy,
+  activeVersion,
+  onEvaluate,
+  onPromote,
+  onRepropose,
+}: {
+  candidate: CandidateRecord
+  ontology: Ontology | null
+  busy: boolean
+  activeVersion: string | null
+  onEvaluate: () => void
+  onPromote: () => void
+  onRepropose: () => void
+}) {
+  const stale =
+    (candidate.state === 'proposed' || candidate.state === 'passed') &&
+    activeVersion !== null &&
+    candidate.baseVersion !== activeVersion
+  const meta = stale ? { label: '已过期 · 基准已变', tone: 'amber' as const } : STATE_META[candidate.state]
+  const promotedVersionIsNotActive =
+    candidate.state === 'promoted' &&
+    candidate.promotedVersion !== undefined &&
+    candidate.promotedVersion !== activeVersion
+  return (
+    <article className={classNames('card candidate-card', candidate.state === 'promoted' && 'candidate-promoted')}>
+      <div className="candidate-head">
+        <div className="candidate-title">
+          <span className="candidate-id">{candidate.id.replace('c-', '')}</span>
+          <h3>{mutationText(candidate.mutation, ontology)}</h3>
+        </div>
+        <Pill tone={meta.tone} dot>
+          {meta.label}
+        </Pill>
+      </div>
+      <p className="candidate-reason">{candidate.reason}</p>
+      <div className="candidate-meta">
+        <span>始于 {formatDate(candidate.createdAt)}</span>
+        <span>基准 {candidate.baseVersion}</span>
+        {candidate.evidence.length > 0 ? (
+          <span className="candidate-evidence">
+            <Icon name="lock" size={12} /> 证据 {candidate.evidence.length} 条
+          </span>
+        ) : (
+          <span>人工提出</span>
+        )}
+      </div>
+
+      <GateBlock candidate={candidate} />
+      {stale ? (
+        <p className="stale-note">
+          当前生效版本是 {activeVersion}。这份评测基于 {candidate.baseVersion}，不能再发布或继续评测。请用当前版本重新提议。
+        </p>
+      ) : null}
+      {candidate.state === 'rejected' ? (
+        <p className="candidate-verdict">
+          {candidate.regressions.length > 0
+            ? `有 ${candidate.regressions.length} 条原本通过的开发题在变更后失败。系统没有发布它。`
+            : '这组开发题上没有带来改进，所以没有发布。'}
+        </p>
+      ) : null}
+
+      <div className="candidate-foot">
+        <div className="candidate-links">
+          {candidate.state === 'promoted' && candidate.promotedVersion ? (
+            <>
+              <Pill tone="green" dot>
+                已发布为 {candidate.promotedVersion}
+              </Pill>
+              {promotedVersionIsNotActive ? (
+                <span className="muted"> 当前生效 {activeVersion}</span>
+              ) : null}
+            </>
+          ) : null}
+          {!stale && candidate.state === 'passed' ? (
+            <span className="muted">评测通过。是否发布由你决定。</span>
+          ) : null}
+          {!stale && candidate.state === 'proposed' ? (
+            <span className="muted">用开发集跑前后对比，才能决定是否发布。</span>
+          ) : null}
+        </div>
+        <div className="candidate-actions">
+          {stale ? (
+            <button
+              type="button"
+              className="btn btn-secondary btn-small"
+              onClick={onRepropose}
+              disabled={busy}
+            >
+              {busy ? <Spinner label="重新评测中" /> : '用当前版本重新提议'}
+              {!busy ? <Icon name="refresh" size={14} /> : null}
+            </button>
+          ) : null}
+          {!stale && candidate.state === 'proposed' ? (
+            <button
+              type="button"
+              className="btn btn-secondary btn-small"
+              onClick={onEvaluate}
+              disabled={busy}
+            >
+              {busy ? <Spinner label="评测中" /> : '运行评测'}
+              {!busy ? <Icon name="play" size={14} /> : null}
+            </button>
+          ) : null}
+          {!stale && candidate.state === 'passed' ? (
+            <button
+              type="button"
+              className="btn btn-primary btn-small"
+              onClick={onPromote}
+              disabled={busy}
+            >
+              {busy ? <Spinner label="发布中" /> : '发布为下一版本'}
+              {!busy ? <Icon name="arrowRight" size={15} /> : null}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </article>
+  )
+}
+
+export function EvolvePage({
+  state,
+  ontology,
+  onRefresh,
+  onNavigate,
+}: {
+  state: PlatformState
+  ontology: Ontology | null
+  onRefresh: () => Promise<void>
+  onNavigate: (route: Route) => void
+}) {
+  const [target, setTarget] = useState('')
+  const [synonym, setSynonym] = useState('')
+  const [reason, setReason] = useState('')
+  const [formBusy, setFormBusy] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [busyCandidate, setBusyCandidate] = useState<{
+    id: string
+    action: 'evaluate' | 'promote' | 'repropose'
+  } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (target || !ontology) return
+    const names = Object.keys(ontology.metrics)
+    const preferred = names.includes('revenue') ? 'revenue' : names[0]
+    if (preferred) setTarget(`metric:${preferred}`)
+  }, [ontology, target])
+
+  const candidates = state.candidates
+    .slice()
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+
+  const runCandidateAction = async (
+    candidateId: string,
+    action: 'evaluate' | 'promote',
+  ) => {
+    setError(null)
+    setNotice(null)
+    setBusyCandidate({ id: candidateId, action })
+    try {
+      if (action === 'evaluate') await api.evaluate(candidateId)
+      else await api.promote(candidateId)
+      await onRefresh()
+      setNotice(action === 'evaluate' ? '评测完成，结果已更新。' : '变更已发布为新的本体版本。')
+    } catch (cause) {
+      setError(errorMessage(cause))
+      await onRefresh()
+    } finally {
+      setBusyCandidate(null)
+    }
+  }
+
+  const reproposeCandidate = async (candidate: CandidateRecord) => {
+    setError(null)
+    setNotice(null)
+    setBusyCandidate({ id: candidate.id, action: 'repropose' })
+    try {
+      const proposed = await api.propose({
+        mutation: candidate.mutation,
+        reason: candidate.reason,
+        evidence: candidate.evidence,
+      })
+      await onRefresh()
+      setNotice('已基于当前版本重新创建候选，正在用开发集评测…')
+      const evaluated = await api.evaluate(proposed.candidate.id)
+      await onRefresh()
+      setNotice(
+        evaluated.candidate.state === 'passed'
+          ? '重新提议的候选已通过评测。'
+          : '重新提议的候选没有通过门禁。',
+      )
+    } catch (cause) {
+      setError(errorMessage(cause))
+      await onRefresh()
+    } finally {
+      setBusyCandidate(null)
+    }
+  }
+
+  const submitProposal = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setFormError(null)
+    setNotice(null)
+    if (!target) {
+      setFormError('请选择要给哪个指标或字段增加同义词。')
+      return
+    }
+    if (!synonym.trim()) {
+      setFormError('请填写新的业务说法。')
+      return
+    }
+    let mutation: MutationPayload
+    if (target.startsWith('metric:')) {
+      mutation = {
+        type: 'add-metric-synonym',
+        metric: target.slice('metric:'.length),
+        synonym: synonym.trim(),
+      }
+    } else {
+      const [entity, property] = target.slice('property:'.length).split('.')
+      mutation = {
+        type: 'add-property-synonym',
+        entity: entity ?? '',
+        property: property ?? '',
+        synonym: synonym.trim(),
+      }
+    }
+
+    setFormBusy(true)
+    let proposedId: string | null = null
+    try {
+      const proposed = await api.propose({
+        mutation,
+        reason: reason.trim() || '在改进中心登记的业务别名',
+        evidence: [],
+      })
+      proposedId = proposed.candidate.id
+      await onRefresh()
+      setNotice('候选已创建，正在用开发集做前后评测…')
+      const evaluated = await api.evaluate(proposedId)
+      await onRefresh()
+      setNotice(
+        evaluated.candidate.state === 'passed'
+          ? '评测通过。现在可以发布为新的本体版本。'
+          : '评测完成，但这次变更没有通过门禁。',
+      )
+      setSynonym('')
+      setReason('')
+    } catch (cause) {
+      setFormError(errorMessage(cause))
+      if (proposedId) await onRefresh()
+    } finally {
+      setFormBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="自进化"
+        title="把一次失败，变成一个可验证的改进"
+        lede="每个候选先写清类型和理由，再用开发集做前后对比。没有通过的回归不发布，发布后也能回滚。"
+        actions={
+          <button type="button" className="btn btn-secondary btn-small" onClick={() => void onRefresh()}>
+            <Icon name="refresh" size={15} /> 刷新
+          </button>
+        }
+      />
+
+      <div className="evolve-summary">
+        <div className="evolve-summary-main">
+          <span className="evolve-orbit" aria-hidden="true">
+            <Icon name="evolve" size={22} />
+          </span>
+          <div>
+            <p className="section-label">当前方式</p>
+            <h2>评测通过，再等你发布</h2>
+            <p>系统不会自动改写已经上线的口径。低风险变更也要先看到前后结果和回归记录。</p>
+          </div>
+        </div>
+        <button type="button" className="text-button" onClick={() => onNavigate('evals')}>
+          查看开发集 <Icon name="arrowRight" size={14} />
+        </button>
+      </div>
+
+      {error ? <InlineError message={error} onRetry={() => void onRefresh()} /> : null}
+      {notice ? (
+        <div className="notice" role="status">
+          <Icon name="checkCircle" size={17} /> {notice}
+        </div>
+      ) : null}
+
+      <section className="card improve-form-card">
+        <div className="card-head">
+          <div>
+            <p className="section-label">登记业务说法</p>
+            <h2>给已复核的词项加一个别名</h2>
+          </div>
+          <Pill tone="amber">人工提议</Pill>
+        </div>
+        <form className="improve-form" onSubmit={(event) => void submitProposal(event)}>
+          <div className="field">
+            <label htmlFor="improve-target">给哪一项增加同义词？</label>
+            <select
+              id="improve-target"
+              value={target}
+              onChange={(event) => setTarget(event.target.value)}
+              disabled={formBusy}
+            >
+              <option value="">选择指标或字段</option>
+              {ontology ? (
+                <optgroup label="指标（带聚合口径）">
+                  {Object.values(ontology.metrics).map((metric) => (
+                    <option key={metric.name} value={`metric:${metric.name}`}>
+                      {metric.label} · {metric.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {ontology
+                ? Object.values(ontology.entities).map((entity) => (
+                    <optgroup key={entity.name} label={`字段 · ${entity.label}`}>
+                      {Object.values(entity.properties).map((property) => (
+                        <option
+                          key={`property:${entity.name}.${property.name}`}
+                          value={`property:${entity.name}.${property.name}`}
+                        >
+                          {property.label} · {entity.name}.{property.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))
+                : null}
+            </select>
+          </div>
+          <div className="field field-grow">
+            <label htmlFor="improve-synonym">新的业务说法</label>
+            <input
+              id="improve-synonym"
+              type="text"
+              value={synonym}
+              onChange={(event) => setSynonym(event.target.value)}
+              placeholder="例如：销售额"
+              maxLength={80}
+              disabled={formBusy}
+            />
+          </div>
+          <div className="field field-full">
+            <label htmlFor="improve-reason">为什么它应该被接受？</label>
+            <input
+              id="improve-reason"
+              type="text"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="例如：业务团队一直用「销售额」指订单金额"
+              maxLength={240}
+              disabled={formBusy}
+            />
+          </div>
+          <div className="improve-actions">
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={formBusy || !ontology || !target || synonym.trim().length === 0}
+            >
+              {formBusy ? <Spinner label="正在评测" /> : '提议并评测'}
+              {!formBusy ? <Icon name="arrowRight" size={16} /> : null}
+            </button>
+            <p>
+              会用 <strong>{state.dev.cases.length} 条开发题</strong>做变更前后对比，不会使用盲留出集。通过后仍需你确认发布。
+            </p>
+          </div>
+          {formError ? <div className="field-error field-full">{formError}</div> : null}
+        </form>
+      </section>
+
+      <div className="section-heading-row">
+        <div>
+          <p className="section-label">候选变更</p>
+          <h2>已提出的改进</h2>
+        </div>
+        <span className="muted">{candidates.length} 个候选</span>
+      </div>
+
+      {candidates.length === 0 ? (
+        <div className="card empty-simple evolve-empty">
+          <span className="empty-icon">
+            <Icon name="evolve" size={22} />
+          </span>
+          <h3>还没有候选变更</h3>
+          <p>先在上面的表单登记一个业务别名，或者运行开发集评测，从失败问题出发。</p>
+        </div>
+      ) : (
+        <div className="candidate-list">
+          {candidates.map((candidate) => (
+            <CandidateCard
+              key={candidate.id}
+              candidate={candidate}
+              ontology={ontology}
+              busy={busyCandidate?.id === candidate.id}
+              activeVersion={state.ontology?.version ?? null}
+              onEvaluate={() => void runCandidateAction(candidate.id, 'evaluate')}
+              onPromote={() => void runCandidateAction(candidate.id, 'promote')}
+              onRepropose={() => void reproposeCandidate(candidate)}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  )
+}

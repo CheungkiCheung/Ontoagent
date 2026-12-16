@@ -14,7 +14,7 @@
 4. 这个失败问题产生一条带类型的变更，候选在 11 条金问题上前后各评一次。准确数从 `10/11` 升到 `11/11` 且没有回归，候选通过门禁，发布为 `v2`。这 11 条同时用于选型和门禁，还没有留出集。整个过程写入追加式账本，并支持回滚。
 5. 重启后从同一 workspace 恢复 `v2`，候选记录、本体版本和账本都在。
 
-`pnpm demo` 的输出覆盖以上五步。`pnpm check` 运行类型检查和 30 个行为测试。
+`pnpm demo` 的输出覆盖以上五步。`pnpm check` 运行类型检查和 33 个行为测试。
 
 ## DeepSeek planner
 
@@ -36,6 +36,32 @@ pnpm llm:eval --model=deepseek-flash --rounds=3 --grounding=strict
 - 第一次严格单轮里 v4-pro 曾得到 9/11（漏了 2024 年时间过滤），随后 3 轮未复现。温度为 0 不保证输出稳定。
 
 完整上下文、token 统计、按文档价格估算的成本、复现命令和原始 JSON 在 [docs/measurements/2026-12-16-deepseek-planner.md](docs/measurements/2026-12-16-deepseek-planner.md)。
+
+## 本地平台
+
+第一阶段的 Web 工作台已经可以启动。它把同一个 Cordis 内核包装成浏览器可用的产品入口，默认把 workspace 存在 `.ontoagent/platform`，首次启动会从 commerce 演示库生成本体 `v1`。
+
+```sh
+pnpm start
+# 打开 http://127.0.0.1:4320
+```
+
+`pnpm start` 先构建 React UI，再启动本地服务。配置了 `DEEPSEEK_API_KEY` 时工作台使用 DeepSeek planner；没有 key 时自动退回离线词法 planner。`pnpm platform` 只启动 API 和静态文件。开发时先在另一个终端运行 `pnpm platform`，再运行带 API 代理的 `pnpm web:dev`。
+
+在浏览器里走通的路径：
+
+- 概览：上手进度、本体规模、最近提问、下一步和评测状态。
+- 提问：业务语言输入，结果表或单值答案；可展开指标、过滤、SQL、参数和计划。无依据的词会返回需要澄清。
+- 本体：指标、实体、关系三个视图，带业务名、同义词、内置口径和证据；可以查看历史版本并恢复。
+- 改进：给指标或字段登记同义词，候选自动跑开发集前后评测；通过后仍由人确认发布，发布后可回滚。
+- 评测：运行开发集并逐题查看；页面明确区分盲留出集，盲留出集当前显示为未配置。
+- 设置：数据源、当前 planner、模型和系统边界。
+
+这一轮还没有接通的工作要用界面本身说明，不能用假按钮遮住：任意 SQLite 的创建/导入流程、盲留出集运行器、评测历史持久化和多用户权限仍是下一轮工作。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
+
+![工作台概览](docs/screenshots/phase1/overview.png)
+
+更多界面截图在 [docs/screenshots/phase1](docs/screenshots/phase1)。`pnpm ui:smoke` 会启动无头 Chrome、走一遍主要页面并发起一次真实提问；需要先运行 `pnpm start`。
 
 ## 三个方向现在的真实进度
 
@@ -70,9 +96,12 @@ pnpm demo
 | [src/kernel/services.ts](src/kernel/services.ts) | 四个 Cordis 服务：`ontology`、`source`、`agent`、`evolution` |
 | [src/kernel/index.ts](src/kernel/index.ts) | 启动自己的 Cordis 应用，不做 DSH 插件 |
 | [src/examples/commerce.ts](src/examples/commerce.ts) | 演示数据库、业务词表、指标定义、金问题 |
-| [tests](tests) | 30 个行为测试（模型实测在 `llm:eval`） |
+| [tests](tests) | 33 个行为测试（模型实测在 `llm:eval`） |
 | [scripts/demo.ts](scripts/demo.ts) | 可重复运行的端到端演示 |
 | [scripts/llm-eval.ts](scripts/llm-eval.ts) | 真实模型对 11 条金问题的测量脚本 |
+| [scripts/platform.ts](scripts/platform.ts) | 启动本地工作台和 Cordis 服务 |
+| [src/platform/server.ts](src/platform/server.ts) | HTTP API、静态文件与工作台状态 |
+| [web](web) | React 工作台界面 |
 | [docs/architecture.md](docs/architecture.md) | 内核边界、服务职责、数据形状和已知限制 |
 | [docs/product.md](docs/product.md) | 三个护城河的拆解、指标、路线和证伪条件 |
 | [docs/adr/0001-standalone-cordis-kernel.md](docs/adr/0001-standalone-cordis-kernel.md) | 为什么是独立 Cordis 应用，而不是 DSH 插件 |
@@ -80,7 +109,7 @@ pnpm demo
 
 ## 下一阶段的三个问题
 
-1. planner 已有 DeepSeek 和词法两版。下一步先冻结盲留出集，扩到真实客户问法，再做模型交错、重复的准确率、延迟和成本测量，并补 thinking 模式与多轮澄清的对比。
+1. 第一阶段平台还差连接任意 SQLite 的创建流程、盲留出集运行器和评测历史的持久化。补完后再扩真实客户问法、做模型交错测量和 thinking 模式对比。
 2. 把“一个失败问题”交给失败挖掘流程，自动生成有证据的候选变更，再让现有门禁决定它能不能发布。这是自进化从演示走向产品的关键一步。
 3. 选一个真实数据集做基线，测执行准确率、p50 和 p95 延迟、单问成本，以及人工对本体草稿的修改量。没有这些测量，就不能对外说“够快够准”。
 

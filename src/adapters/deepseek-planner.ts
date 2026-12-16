@@ -520,12 +520,13 @@ export class DeepSeekPlanner implements Planner {
       if (result.ok && this.metricGrounding === 'strict') {
         const metric = request.ontology.metrics[result.plan.metric]
         if (!metric || !questionMentionsMetric(request.question, metric)) {
+          const chosenLabel = metric?.label ?? result.plan.metric
           result = {
             ok: false,
             issue: {
               code: 'NO_METRIC',
-              message: `The chosen metric "${result.plan.metric}" has no reviewed term in the question.`,
-              hint: `Known metrics: ${Object.values(request.ontology.metrics).map((item) => item.label).join(', ')}`,
+              message: `模型想把问题对到指标「${chosenLabel}」，但问题里没有已复核的业务说法。`,
+              hint: `可以登记一个同义词，或从这些已复核指标提问：${Object.values(request.ontology.metrics).map((item) => item.label).join(', ')}`,
             },
           }
           outcome = 'grounding-rejected'
