@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, errorMessage } from '../api.ts'
-import type { CandidateRecord, MutationPayload, Ontology, PlatformState } from '../types.ts'
+import type { CandidateRecord, FailureView, MutationPayload, Ontology, PlatformState } from '../types.ts'
 import { PageHeading, Pill, InlineError, Spinner } from '../components.tsx'
 import { Icon } from '../icons.tsx'
 import { classNames, formatDate } from '../format.ts'
@@ -16,6 +16,15 @@ const STATE_META: Record<
   passed: { label: '已通过 · 待发布', tone: 'green' },
   rejected: { label: '未通过门禁', tone: 'red' },
   promoted: { label: '已发布', tone: 'blue' },
+}
+
+function failureViewMeta(status: FailureView['status']): {
+  label: string
+  tone: 'amber' | 'red'
+} {
+  if (status === 'needs-clarification') return { label: '需要澄清', tone: 'amber' }
+  if (status === 'error') return { label: '执行失败', tone: 'red' }
+  return { label: '回答不对', tone: 'red' }
 }
 
 function mutationText(mutation: CandidateRecord['mutation'], ontology: Ontology | null): string {
@@ -219,6 +228,8 @@ export function EvolvePage({
     action: 'evaluate' | 'promote' | 'repropose'
   } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [failureBusy, setFailureBusy] = useState<string | null>(null)
+  const [failureError, setFailureError] = useState<string | null>(null)
 
   useEffect(() => {
     if (target || !ontology) return
@@ -335,6 +346,44 @@ export function EvolvePage({
     }
   }
 
+  const proposeFromFailure = async (failure: FailureView) => {
+    setFailureError(null)
+    setNotice(null)
+    setFailureBusy(failure.id)
+    try {
+      const proposed = await api.proposeFailure(failure.id)
+      await onRefresh()
+      setNotice('已从失败问题生成候选，正在用开发集做前后评测…')
+      const evaluated = await api.evaluate(proposed.candidate.id)
+      await onRefresh()
+      setNotice(
+        evaluated.candidate.state === 'passed'
+          ? '候选通过开发集门禁。现在可以发布为新的本体版本。'
+          : '候选已评测，但没有通过门禁。',
+      )
+    } catch (cause) {
+      setFailureError(errorMessage(cause))
+      await onRefresh()
+    } finally {
+      setFailureBusy(null)
+    }
+  }
+
+  const dismissFailure = async (failure: FailureView) => {
+    setFailureError(null)
+    setNotice(null)
+    setFailureBusy(failure.id)
+    try {
+      await api.dismissFailure(failure.id)
+      await onRefresh()
+      setNotice('已忽略这条失败记录。')
+    } catch (cause) {
+      setFailureError(errorMessage(cause))
+    } finally {
+      setFailureBusy(null)
+    }
+  }
+
   return (
     <>
       <PageHeading
@@ -370,6 +419,75 @@ export function EvolvePage({
           <Icon name="checkCircle" size={17} /> {notice}
         </div>
       ) : null}
+
+      <section className="card failure-inbox">
+        <div className="card-head">
+          <div>
+            <p className="section-label">失败收件箱</p>
+            <h2>最近没能回答好的问题</h2>
+          </div>
+          <Pill tone={state.failures.length > 0 ? 'amber' : 'neutral'}>{state.failures.length} 条</Pill>
+        </div>
+        <p className="card-copy">
+          需要澄清和执行失败会自动记进来；回答不对时可在提问卡片下标记。选择一条失败，系统会给出有证据的候选，它仍要过工作区开发集门禁。
+        </p>
+        {failureError ? <InlineError message={failureError} /> : null}
+        {state.failures.length === 0 ? (
+          <p className="failure-empty">目前没有未处理的失败记录。</p>
+        ) : (
+          <ul className="failure-list">
+            {state.failures.map((failure) => {
+              const meta = failureViewMeta(failure.status)
+              return (
+                <li key={failure.id} className="failure-item">
+                  <div className="failure-main">
+                    <p>{failure.question}</p>
+                    <div className="failure-meta">
+                      <Pill tone={meta.tone}>{meta.label}</Pill>
+                      {failure.code ? <code>{failure.code}</code> : null}
+                      <span>
+                        {failure.count} 次 · 最近 {formatDate(failure.lastSeenAt)}
+                      </span>
+                      {failure.lastCandidateId ? (
+                        <span>已生成候选 {failure.lastCandidateId}</span>
+                      ) : null}
+                    </div>
+                    {failure.suggestion ? (
+                      <p className="failure-suggestion">
+                        <Icon name="spark" size={14} /> {failure.suggestion.summary}
+                      </p>
+                    ) : (
+                      <p className="failure-suggestion muted">
+                        这条失败暂时没有确定的自动建议；可以在下面的表单里登记一个业务说法。
+                      </p>
+                    )}
+                  </div>
+                  <div className="failure-actions">
+                    {failure.suggestion ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-small"
+                        onClick={() => void proposeFromFailure(failure)}
+                        disabled={failureBusy !== null}
+                      >
+                        {failureBusy === failure.id ? <Spinner label="正在评测" /> : '生成候选并评测'}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="text-button muted-button"
+                      onClick={() => void dismissFailure(failure)}
+                      disabled={failureBusy !== null}
+                    >
+                      忽略
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
 
       <section className="card improve-form-card">
         <div className="card-head">

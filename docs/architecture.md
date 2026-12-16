@@ -127,7 +127,7 @@ proposed ──> passed ──> promoted
 
 候选记录保存在 workspace 的 `candidates/<id>.json`，每次状态变化都会更新。`ledger.jsonl` 只追加，记录 `ontology/published`、`ontology/activated`、`candidate/proposed`、`candidate/evaluated`、`candidate/promoted` 和 `evolution/rolled_back`。进程重启后版本、当前指针、候选和账本都能恢复。
 
-尚未实现的是从失败轨迹自动生成候选。`evolve(mutation)` 的变更由调用方给出，当前切片只证明评测与发布这段闭环可信。
+失败收件箱现在会记录 `needs-clarification`、`error` 和人工标记的 `wrong-answer`，并持久化到工作区的 `failures.json`。对 `NO_METRIC` 的澄清失败，如果问题里出现某个实体词，确定性建议器会建议给该实体的指标增加这个同义词；用户可以一键生成候选，候选证据包含 `failure:<id>`，随后仍必须走开发集前后门禁。这个建议只覆盖一条可审计的窄路径，不包含任意的 LLM 生成变更；其他失败类型由人用同义词表单处理。
 
 ## 持久化布局
 
@@ -143,6 +143,7 @@ proposed ──> passed ──> promoted
       candidates/c-<hash>.json
       ledger.jsonl
       dev-cases.json          # 这个工作区的开发题、预期结果或预期澄清
+      failures.json           # 失败问题、次数、澄清代码和关联候选
       platform-memory.json    # 最近 8 条提问、最近一次开发集与盲留出结果
     drafts/onboarding.json     # 未发布的数据源草稿
 ```

@@ -2,7 +2,7 @@ import type { AskResult } from '../../src/domain/agent.ts'
 import type { CandidateRecord, EvalCase, EvalReport } from '../../src/domain/evolution.ts'
 import type { HoldoutRunRecord } from '../../src/domain/holdout.ts'
 import type { Aggregation, DraftPatch, DraftTarget, Ontology, OntologyBody } from '../../src/domain/ontology.ts'
-import type { OnboardingDraft, WorkspaceListing } from '../../src/platform/types.ts'
+import type { FailureStatus, FailureSuggestion, FailureView, OnboardingDraft, WorkspaceListing } from '../../src/platform/types.ts'
 
 export type { AskResult, CandidateRecord, EvalCase, EvalReport, Ontology }
 export type {
@@ -10,6 +10,9 @@ export type {
   DraftPatch,
   DraftTarget,
   HoldoutRunRecord,
+  FailureStatus,
+  FailureSuggestion,
+  FailureView,
   OnboardingDraft,
   OntologyBody,
   WorkspaceListing,
@@ -69,6 +72,7 @@ export interface PlatformState {
     lastRun?: HoldoutRunRecord | null
   }
   recentAsks: RecentAsk[]
+  failures: FailureView[]
   suggestions: string[]
   onboarding: OnboardingDraft | null
 }

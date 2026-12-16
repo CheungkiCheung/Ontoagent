@@ -15,6 +15,8 @@ import type { PlatformHost, PlatformRuntime } from './types.ts'
 import { WorkspaceError } from './workspaces.ts'
 import { savePlatformMemory } from './memory.ts'
 import { DevCaseError } from './dev-cases.ts'
+import { FailureError } from './failures.ts'
+import { suggestFailureMutation } from './failures.ts'
 
 export type { PlannerInfo, RecentAsk, DevRun } from './types.ts'
 
@@ -334,6 +336,11 @@ function errorResponse(res: ServerResponse, error: unknown): void {
     sendJson(res, status, { error: { code: error.code, message: error.message } })
     return
   }
+  if (error instanceof FailureError) {
+    const status = error.code === 'FAILURE_NOT_FOUND' ? 404 : 400
+    sendJson(res, status, { error: { code: error.code, message: error.message } })
+    return
+  }
   if (error instanceof WorkspaceError) {
     const status =
       error.code === 'WORKSPACE_NOT_FOUND'
@@ -421,6 +428,10 @@ export async function startPlatformServer(
         lastRun: runtime.lastHoldoutRun,
       },
       recentAsks: runtime.recentAsks,
+      failures: runtime.failures.map((failure) => {
+        const suggestion = current ? suggestFailureMutation(failure, current) : undefined
+        return { ...failure, ...(suggestion ? { suggestion } : {}) }
+      }),
       suggestions: runtime.suggestions.length > 0 ? runtime.suggestions : fallbackSuggestions(current),
       onboarding: runtime.draft
         ? {
@@ -495,6 +506,20 @@ export async function startPlatformServer(
         latencyMs: result.latencyMs,
       })
       runtime.recentAsks.splice(8)
+      if (result.status !== 'answered' && result.code !== 'NO_ONTOLOGY') {
+        try {
+          await workspaces.recordFailure({
+            question,
+            status: result.status,
+            code: result.code,
+            ontologyVersion: ctx.ontology.current?.version,
+          })
+        } catch (error) {
+          console.error(
+            `[platform] Could not record a failed question: ${error instanceof Error ? error.message : String(error)}`,
+          )
+        }
+      }
       remember(runtime)
       sendJson(res, 200, result)
       return
@@ -611,6 +636,31 @@ export async function startPlatformServer(
       const caseId = requireString(body, 'caseId', 120)
       const updated = await workspaces.removeDevCase(caseId)
       sendJson(res, 200, { cases: updated.cases })
+      return
+    }
+    if (url.pathname === '/api/failures' && method === 'POST') {
+      const body = await readJsonBody(req)
+      const question = requireString(body, 'question', 2000)
+      const updated = await workspaces.recordFailure({
+        question,
+        status: 'wrong-answer',
+        ontologyVersion: ctx.ontology.current?.version,
+      })
+      sendJson(res, 200, { failures: updated.failures })
+      return
+    }
+    if (url.pathname === '/api/failures/dismiss' && method === 'POST') {
+      const body = await readJsonBody(req)
+      const failureId = requireString(body, 'failureId', 120)
+      const updated = await workspaces.dismissFailure(failureId)
+      sendJson(res, 200, { failures: updated.failures })
+      return
+    }
+    if (url.pathname === '/api/failures/propose' && method === 'POST') {
+      const body = await readJsonBody(req)
+      const failureId = requireString(body, 'failureId', 120)
+      const candidate = await workspaces.proposeFailure(failureId)
+      sendJson(res, 200, { candidate })
       return
     }
     if (url.pathname === '/api/workspaces' && method === 'GET') {

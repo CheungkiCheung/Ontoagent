@@ -63,7 +63,7 @@ pnpm holdout:eval --file=/path/outside/repo/holdout.json --out=docs/measurements
 - 数据源：上传 `.sqlite` 后生成未发布草稿，审核后发布为 v1；可以在多个本地工作区之间切换或删除不需要的工作区。草稿可展开实体查看字段类型、角色和证据，也能看关系与指标证据。
 - 提问：业务语言输入，结果表或单值答案；可展开指标、过滤、SQL、参数和计划。无依据的词会返回需要澄清。
 - 本体：指标、实体、关系三个视图，带业务名、同义词、内置口径和证据；可以查看历史版本并恢复。
-- 改进：给指标或字段登记同义词，候选自动跑开发集前后评测；通过后仍由人确认发布，发布后可回滚。
+- 改进：失败收件箱收集澄清、执行失败和人工标记的错误回答；对缺少指标（`NO_METRIC`）且问题中出现实体词的失败，给出“给指标加同义词”的确定性建议并自动生成候选。候选自动跑开发集前后评测，通过后仍由人确认发布，发布后可回滚；也可手动登记同义词。
 - 评测：运行开发集并逐题查看；配置一个不进入 Git 的私有 holdout 文件后，可以运行盲留出集并只看汇总。
 - 设置：数据源、当前 planner、模型和系统边界。
 
@@ -78,6 +78,8 @@ pnpm holdout:eval --file=/path/outside/repo/holdout.json --out=docs/measurements
 ![工作区盲留出集绑定界面 smoke](docs/screenshots/phase2/holdout-bound.png)
 
 截图里用 3 条临时 smoke 题验证了绑定、运行和更换流程，不把它当作盲测结论。
+
+![失败收件箱](docs/screenshots/phase2/failure-inbox.png)
 
 更多界面截图在 [docs/screenshots/phase1](docs/screenshots/phase1)。`pnpm ui:smoke` 会启动无头 Chrome、走一遍主要页面并发起一次真实提问；需要先运行 `pnpm start`。
 
@@ -122,6 +124,7 @@ pnpm demo
 | [src/platform/server.ts](src/platform/server.ts) | HTTP API、静态文件与工作台状态 |
 | [src/platform/memory.ts](src/platform/memory.ts) | 按工作区原子持久化最近提问与最近评测 |
 | [src/platform/dev-cases.ts](src/platform/dev-cases.ts) | 工作区开发题、澄清预期、持久化和候选失效 |
+| [src/platform/failures.ts](src/platform/failures.ts) | 失败收件箱、确定性同义词建议和候选证据链接 |
 | [src/platform/workspaces.ts](src/platform/workspaces.ts) | 多工作区、SQLite 上传、草稿和发布 |
 | [web/src/pages/OnboardingPage.tsx](web/src/pages/OnboardingPage.tsx) | 数据源上传、草稿审核与工作区切换 |
 | [src/engine/draft.ts](src/engine/draft.ts) | 草稿业务名、同义词与指标口径编辑及校验 |

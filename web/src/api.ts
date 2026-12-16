@@ -5,6 +5,7 @@ import type {
   DraftPatch,
   DraftTarget,
   EvalCase,
+  FailureView,
   HoldoutRunRecord,
   MutationPayload,
   OnboardingDraft,
@@ -90,6 +91,12 @@ export const api = {
         sha256: string
       }
     }>('/api/evals/holdout/bind', { dataBase64 }),
+  recordWrongAnswer: (question: string) =>
+    post<{ failures: FailureView[] }>('/api/failures', { question }),
+  dismissFailure: (failureId: string) =>
+    post<{ failures: FailureView[] }>('/api/failures/dismiss', { failureId }),
+  proposeFailure: (failureId: string) =>
+    post<{ candidate: CandidateRecord }>('/api/failures/propose', { failureId }),
   createWorkspace: (input: { name: string; fileName: string; dataBase64: string }) =>
     post<{
       workspace: { id: string; name: string; sourceLabel: string }

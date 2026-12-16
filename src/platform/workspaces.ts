@@ -20,6 +20,14 @@ import { FileWorkspace } from '../engine/workspace.ts'
 import { commerceCases, commerceHints, seedCommerceDatabase } from '../examples/commerce.ts'
 import { bootDataAgentKernel } from '../kernel/index.ts'
 import { DevCaseError, createDevCase, loadDevCases, saveDevCases } from './dev-cases.ts'
+import {
+  FailureError,
+  dismissFailure as removeFailure,
+  loadFailures,
+  recordFailure as addFailureRecord,
+  saveFailures,
+  suggestFailureMutation,
+} from './failures.ts'
 import { savePlatformMemory } from './memory.ts'
 import { loadPlatformMemory } from './memory.ts'
 import type {
@@ -326,6 +334,44 @@ export class WorkspaceManager implements PlatformHost {
     return runtime
   }
 
+  async recordFailure(input: unknown): Promise<PlatformRuntime> {
+    const runtime = this.current()
+    if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+      throw new FailureError('INVALID_FAILURE', 'failure must be an object.')
+    }
+    addFailureRecord(runtime.failures, input as Record<string, unknown>, now())
+    saveFailures(runtime.ctx.ontology.workspaceDir, runtime.failures)
+    return runtime
+  }
+
+  async dismissFailure(id: string): Promise<PlatformRuntime> {
+    const runtime = this.current()
+    removeFailure(runtime.failures, id)
+    saveFailures(runtime.ctx.ontology.workspaceDir, runtime.failures)
+    return runtime
+  }
+
+  async proposeFailure(id: string) {
+    const runtime = this.current()
+    const failure = runtime.failures.find((item) => item.id === id)
+    if (!failure) throw new FailureError('FAILURE_NOT_FOUND', '找不到这条失败记录。')
+    const ontology = runtime.ctx.ontology.current
+    if (!ontology) {
+      throw new FailureError('NO_SUFFICIENT_EVIDENCE', '还没有发布本体，不能从失败问题生成候选。')
+    }
+    const suggestion = suggestFailureMutation(failure, ontology)
+    if (!suggestion) {
+      throw new FailureError('NO_SUFFICIENT_EVIDENCE', '这条失败暂时没有可自动生成的变更，请用同义词表单手动提议。')
+    }
+    const candidate = runtime.ctx.evolution.propose(suggestion.mutation, {
+      reason: `来自失败问题：${failure.question}`,
+      evidence: [...suggestion.evidence, `question:${failure.question}`],
+    })
+    failure.lastCandidateId = candidate.id
+    saveFailures(runtime.ctx.ontology.workspaceDir, runtime.failures)
+    return candidate
+  }
+
   private afterDevSetChanged(runtime: PlatformRuntime, type: string, caseId: string): void {
     runtime.lastDevRun = null
     runtime.ctx.evolution.invalidatePendingEvaluations('The workspace dev question set changed.')
@@ -419,6 +465,7 @@ export class WorkspaceManager implements PlatformHost {
       recentAsks: memory.recentAsks,
       lastDevRun: memory.lastDevRun,
       lastHoldoutRun: memory.lastHoldoutRun,
+      failures: loadFailures(workspace),
       draft: this.readDraft(record.id),
     }
     this.runtimes.set(record.id, runtime)

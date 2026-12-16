@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { EvalCase, EvalReport } from '../domain/evolution.ts'
+import type { CandidateRecord, EvalCase, EvalReport, OntologyMutation } from '../domain/evolution.ts'
 import type { HoldoutRunRecord, LoadedHoldout } from '../domain/holdout.ts'
 import type { DraftPatch, DraftTarget, Ontology, OntologyBody } from '../domain/ontology.ts'
 import type { Planner } from '../domain/query.ts'
@@ -51,6 +51,28 @@ export interface WorkspaceListing {
   draftCreatedAt?: string
 }
 
+export type FailureStatus = 'needs-clarification' | 'error' | 'wrong-answer'
+
+export interface FailureRecord {
+  id: string
+  question: string
+  firstSeenAt: string
+  lastSeenAt: string
+  count: number
+  status: FailureStatus
+  code?: string
+  ontologyVersion?: string
+  lastCandidateId?: string
+}
+
+export interface FailureSuggestion {
+  mutation: OntologyMutation
+  summary: string
+  evidence: string[]
+}
+
+export type FailureView = FailureRecord & { suggestion?: FailureSuggestion }
+
 /**
  * One live Cordis application plus the UI-level state for one tenant
  * workspace. The Context owns services; this record only adds presentation
@@ -69,6 +91,7 @@ export interface PlatformRuntime {
   recentAsks: RecentAsk[]
   lastDevRun: DevRun | null
   lastHoldoutRun: HoldoutRunRecord | null
+  failures: FailureRecord[]
   draft: OnboardingDraft | null
 }
 
@@ -88,5 +111,8 @@ export interface PlatformHost {
   addDevCase(input: unknown): Promise<PlatformRuntime>
   removeDevCase(id: string): Promise<PlatformRuntime>
   bindHoldout(input: unknown): Promise<PlatformRuntime>
+  recordFailure(input: unknown): Promise<PlatformRuntime>
+  dismissFailure(id: string): Promise<PlatformRuntime>
+  proposeFailure(id: string): Promise<CandidateRecord>
   deleteWorkspace(id: string): Promise<PlatformRuntime>
 }

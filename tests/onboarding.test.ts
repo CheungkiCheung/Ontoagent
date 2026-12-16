@@ -343,10 +343,53 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   assert.equal(inventoryHoldoutRun.body.run.clarification.total, 1)
   assert.equal(JSON.stringify(inventoryHoldoutRun.body).includes('库存数量合计'), false)
 
+  const failedAsk = await postJson(api, '/api/ask', {
+    question: 'How many products are there?',
+  })
+  assert.equal(failedAsk.status, 200)
+  assert.equal(failedAsk.body.status, 'needs-clarification')
+  assert.equal(failedAsk.body.code, 'NO_METRIC')
+  const failuresState = await getJson(api, '/api/state')
+  assert.equal(failuresState.body.failures.length, 1)
+  const failure = failuresState.body.failures[0]
+  assert.equal(failure.question, 'How many products are there?')
+  assert.equal(failure.status, 'needs-clarification')
+  assert.equal(failure.code, 'NO_METRIC')
+  assert.equal(failure.suggestion.mutation.type, 'add-metric-synonym')
+  assert.equal(failure.suggestion.mutation.metric, 'products_count')
+  assert.equal(failure.suggestion.mutation.synonym, 'products')
+
+  const proposedFromFailure = await postJson(api, '/api/failures/propose', {
+    failureId: failure.id,
+  })
+  assert.equal(proposedFromFailure.status, 200)
+  assert.equal(proposedFromFailure.body.candidate.id, candidateId)
+  assert.ok(
+    proposedFromFailure.body.candidate.evidence.includes(`failure:${failure.id}`),
+  )
+  const fromFailureEval = await postJson(api, '/api/evolution/evaluate', { candidateId })
+  assert.equal(fromFailureEval.status, 200)
+  assert.equal(fromFailureEval.body.candidate.state, 'passed')
+  assert.equal(fromFailureEval.body.candidate.before.passed, 3)
+  assert.equal(fromFailureEval.body.candidate.after.passed, 4)
+  const linkedState = await getJson(api, '/api/state')
+  assert.equal(linkedState.body.failures[0].lastCandidateId, candidateId)
+
+  const dismissed = await postJson(api, '/api/failures/dismiss', { failureId: failure.id })
+  assert.equal(dismissed.status, 200)
+  assert.equal((await getJson(api, '/api/state')).body.failures.length, 0)
+
   const asked = await postJson(api, '/api/ask', { question: 'What is the quantity sum?' })
   assert.equal(asked.status, 200)
   assert.equal(asked.body.status, 'answered')
   assert.equal(asked.body.rows[0].stock_moves_quantity_sum, 19)
+  const wrongAnswer = await postJson(api, '/api/failures', {
+    question: 'What is the quantity sum?',
+  })
+  assert.equal(wrongAnswer.status, 200)
+  const wrongState = await getJson(api, '/api/state')
+  assert.equal(wrongState.body.failures.length, 1)
+  assert.equal(wrongState.body.failures[0].status, 'wrong-answer')
 
   const switched = await postJson(api, '/api/workspaces/activate', { workspaceId: demoId })
   assert.equal(switched.status, 200)

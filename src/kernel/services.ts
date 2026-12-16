@@ -359,7 +359,19 @@ export class EvolutionService extends Service {
     let id = baseId
     const existing = this.candidates.get(id)
     if (existing) {
-      if (existing.state === 'proposed' || existing.state === 'passed') return cloneRecord(existing)
+      if (existing.state === 'proposed' || existing.state === 'passed') {
+        const newEvidence = (meta.evidence ?? []).filter((item) => !existing.evidence.includes(item))
+        if (newEvidence.length > 0) {
+          existing.evidence = [...existing.evidence, ...newEvidence]
+          this.workspace.saveCandidate(existing)
+          this.workspace.appendLedger({
+            type: 'candidate/evidence_added',
+            candidateId: id,
+            evidence: newEvidence,
+          })
+        }
+        return cloneRecord(existing)
+      }
       // A promoted candidate can become live-again only through a new attempt.
       // This happens after a rollback to the version it was proposed against.
       let attempt = 2

@@ -207,6 +207,9 @@ export function AskPage({
   const [devCaseBusy, setDevCaseBusy] = useState<string | null>(null)
   const [devCaseNotice, setDevCaseNotice] = useState<string | null>(null)
   const [devCaseError, setDevCaseError] = useState<string | null>(null)
+  const [wrongBusy, setWrongBusy] = useState<string | null>(null)
+  const [failureNotice, setFailureNotice] = useState<string | null>(null)
+  const [failureError, setFailureError] = useState<string | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const lastSeed = useRef(0)
 
@@ -291,6 +294,23 @@ export function AskPage({
       setDevCaseError(errorMessage(error))
     } finally {
       setDevCaseBusy(null)
+    }
+  }
+
+  const markWrongAnswer = async (entry: ChatEntry) => {
+    const result = entry.result
+    if (result.status !== 'answered' || wrongBusy) return
+    setFailureError(null)
+    setFailureNotice(null)
+    setWrongBusy(entry.id)
+    try {
+      await api.recordWrongAnswer(result.question)
+      await onRefresh()
+      setFailureNotice('已记入失败收件箱。到「改进」页可以看到它和相关候选变更。')
+    } catch (error) {
+      setFailureError(errorMessage(error))
+    } finally {
+      setWrongBusy(null)
     }
   }
 
@@ -390,6 +410,16 @@ export function AskPage({
           <Icon name="alert" size={17} /> {devCaseError}
         </div>
       ) : null}
+      {failureNotice ? (
+        <div className="notice" role="status">
+          <Icon name="checkCircle" size={17} /> {failureNotice}
+        </div>
+      ) : null}
+      {failureError ? (
+        <div className="ask-error">
+          <Icon name="alert" size={17} /> {failureError}
+        </div>
+      ) : null}
 
       {busy ? (
         <section className="card chat-entry thinking-card" aria-live="polite">
@@ -467,6 +497,16 @@ export function AskPage({
                     : entry.result.status === 'answered'
                       ? '把这次问答固定为开发题'
                       : '把这次澄清固定为开发题'}
+              </button>
+            ) : null}
+            {entry.result.status === 'answered' ? (
+              <button
+                type="button"
+                className="text-button answer-more"
+                onClick={() => void markWrongAnswer(entry)}
+                disabled={wrongBusy === entry.id}
+              >
+                {wrongBusy === entry.id ? '正在记录…' : '这个答案不对，记入失败收件箱'}
               </button>
             ) : null}
           </article>

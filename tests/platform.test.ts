@@ -27,6 +27,7 @@ function hostFromKernel(
     recentAsks: [],
     lastDevRun: null,
     lastHoldoutRun: null,
+    failures: [],
     draft: null,
   }
   const listing = async (): Promise<WorkspaceListing[]> => [
@@ -65,6 +66,15 @@ function hostFromKernel(
       },
       bindHoldout: async () => {
         throw new Error('holdout binding is not configured in this test host')
+      },
+      recordFailure: async () => {
+        throw new Error('failure inbox is not configured in this test host')
+      },
+      dismissFailure: async () => {
+        throw new Error('failure inbox is not configured in this test host')
+      },
+      proposeFailure: async () => {
+        throw new Error('failure inbox is not configured in this test host')
       },
       deleteWorkspace: async () => {
         throw new Error('workspace deletion is not configured in this test host')
