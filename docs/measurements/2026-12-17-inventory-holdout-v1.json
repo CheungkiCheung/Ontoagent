@@ -1,0 +1,76 @@
+{
+  "evaluatedAt": "2026-12-16T17:09:48.319Z",
+  "code": {
+    "commit": "bcd5cf673c908236eccf869422729b61aceecbfc",
+    "dirty": false
+  },
+  "workspace": {
+    "id": "ws-f93db9b01c",
+    "name": "库存样例",
+    "sourceLabel": "ui-inventory.sqlite"
+  },
+  "holdout": {
+    "name": "inventory-holdout-v1",
+    "version": "1",
+    "cases": 20,
+    "sha256": "227eff4a617cedecca3b13cd53790fa2e76c96e0abd9c230efb2d177a44705ad",
+    "createdAt": "2026-12-17"
+  },
+  "ontologyVersion": "v3",
+  "planner": {
+    "label": "DeepSeek",
+    "model": "deepseek-v4-pro",
+    "grounding": "strict",
+    "thinking": "disabled",
+    "promptVersion": "deepseek-query-plan-v1"
+  },
+  "scoringVersion": "holdout-v1",
+  "promptVersion": "deepseek-query-plan-v1",
+  "result": {
+    "total": 20,
+    "passed": 20,
+    "answerable": {
+      "total": 14,
+      "passed": 14
+    },
+    "clarification": {
+      "total": 6,
+      "passed": 6
+    },
+    "errors": 0,
+    "byCategory": {
+      "time_filter": {
+        "total": 3,
+        "passed": 3
+      },
+      "numeric_range": {
+        "total": 2,
+        "passed": 2
+      },
+      "string_filter": {
+        "total": 2,
+        "passed": 2
+      },
+      "grouping": {
+        "total": 3,
+        "passed": 3
+      },
+      "top_n": {
+        "total": 2,
+        "passed": 2
+      },
+      "distinct_count": {
+        "total": 1,
+        "passed": 1
+      },
+      "count": {
+        "total": 1,
+        "passed": 1
+      },
+      "unanswerable": {
+        "total": 6,
+        "passed": 6
+      }
+    }
+  }
+}

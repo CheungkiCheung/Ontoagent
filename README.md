@@ -57,6 +57,10 @@ pnpm holdout:eval --file=/path/outside/repo/holdout.json --out=docs/measurements
 
 首轮 `commerce-holdout-v1` 的 24 条题（18 可答、6 需澄清）测得 24/24，其中可答 18/18、正确澄清 6/6、执行错误 0。这是单次、单数据集、由同供应商模型在另一上下文生成的题，不能用来说明泛化。配置、文件哈希和限制见 [盲留出集记录](docs/measurements/2026-12-17-holdout-commerce-v1.md)。
 
+上传的「库存样例」工作区也有独立盲留出集 `inventory-holdout-v1`：20 条（14 可答、6 需澄清）单次测得 20/20，与两条开发题没有重合；配置和限制见 [库存样例盲留出集记录](docs/measurements/2026-12-17-inventory-holdout-v1.md)。它同样不是外部第三方或真实客户基线。
+
+![库存样例的独立盲留出集结果](docs/screenshots/phase2/inventory-holdout-result.png)
+
 在浏览器里走通的路径：
 
 - 概览：上手进度、本体规模、最近提问、下一步和评测状态。
