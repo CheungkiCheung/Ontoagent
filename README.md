@@ -14,7 +14,7 @@
 4. 这个失败问题产生一条带类型的变更，候选在 11 条金问题上前后各评一次。准确数从 `10/11` 升到 `11/11` 且没有回归，候选通过门禁，发布为 `v2`。这 11 条同时用于选型和门禁，还没有留出集。整个过程写入追加式账本，并支持回滚。
 5. 重启后从同一 workspace 恢复 `v2`，候选记录、本体版本和账本都在。
 
-`pnpm demo` 的输出覆盖以上五步。`pnpm check` 运行类型检查和 33 个行为测试。
+`pnpm demo` 的输出覆盖以上五步。`pnpm check` 运行类型检查和 35 个行为测试。
 
 ## DeepSeek planner
 
@@ -48,16 +48,23 @@ pnpm start
 
 `pnpm start` 先构建 React UI，再启动本地服务。配置了 `DEEPSEEK_API_KEY` 时工作台使用 DeepSeek planner；没有 key 时自动退回离线词法 planner。`pnpm platform` 只启动 API 和静态文件。开发时先在另一个终端运行 `pnpm platform`，再运行带 API 代理的 `pnpm web:dev`。
 
+盲留出集不放进仓库。启动时用环境变量或参数指定它，工作台只显示聚合结果：
+
+```sh
+ONTOAGENT_HOLDOUT_FILE=/path/outside/repo/holdout.json pnpm platform
+pnpm holdout:eval --file=/path/outside/repo/holdout.json --out=docs/measurements/<record>.json
+```
+
 在浏览器里走通的路径：
 
 - 概览：上手进度、本体规模、最近提问、下一步和评测状态。
 - 提问：业务语言输入，结果表或单值答案；可展开指标、过滤、SQL、参数和计划。无依据的词会返回需要澄清。
 - 本体：指标、实体、关系三个视图，带业务名、同义词、内置口径和证据；可以查看历史版本并恢复。
 - 改进：给指标或字段登记同义词，候选自动跑开发集前后评测；通过后仍由人确认发布，发布后可回滚。
-- 评测：运行开发集并逐题查看；页面明确区分盲留出集，盲留出集当前显示为未配置。
+- 评测：运行开发集并逐题查看；配置仓库外的 holdout 文件后，可以运行盲留出集并只看汇总。
 - 设置：数据源、当前 planner、模型和系统边界。
 
-这一轮还没有接通的工作要用界面本身说明，不能用假按钮遮住：任意 SQLite 的创建/导入流程、盲留出集运行器、评测历史持久化和多用户权限仍是下一轮工作。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
+这一轮还没有接通的工作要用界面本身说明，不能用假按钮遮住：任意 SQLite 的创建/导入流程、评测历史持久化和多用户权限仍是下一轮工作。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
 
 ![工作台概览](docs/screenshots/phase1/overview.png)
 
@@ -69,7 +76,7 @@ pnpm start
 | --- | --- | --- |
 | 自进化 | 类型化变更、候选持久化、金问题前后评测、通过才发布的门禁、版本血缘、回滚、账本 | 从线上失败轨迹自动提出变更、更多变更类型、影子评测、审批策略、线上监控 |
 | 一键本体 | SQLite 结构、外键、基数、低基数取值采样、证据；无指标提示时自动生成候选指标；演示用显式复核的指标定义 | 从文档和对话抽取业务词义、跨源合并与冲突消解、PostgreSQL 等其他连接器、标准本体导出 |
-| 快而准 | 类型化计划、确定性编译、安全的连接路径、参数绑定、只读执行、11 条金问题、DeepSeek planner 和严格指标 grounding、逐题测量记录 | 盲留出集、真实客户数据基准、交错延迟与成本测量、多轮、缓存、更大规模评测 |
+| 快而准 | 类型化计划、确定性编译、安全连接、参数绑定、只读执行、11 条开发题、DeepSeek planner、严格指标 grounding、盲留出集运行器 | 盲留出集实测结论、真实客户数据基准、交错延迟与成本测量、多轮、缓存、更大规模评测 |
 
 “完整自进化”是目标，不是当前事实。可验收的定义和推进顺序写在 [docs/product.md](docs/product.md)。当前实现只允许一种低风险变更，即给指标或属性增加同义词。
 
@@ -96,9 +103,10 @@ pnpm demo
 | [src/kernel/services.ts](src/kernel/services.ts) | 四个 Cordis 服务：`ontology`、`source`、`agent`、`evolution` |
 | [src/kernel/index.ts](src/kernel/index.ts) | 启动自己的 Cordis 应用，不做 DSH 插件 |
 | [src/examples/commerce.ts](src/examples/commerce.ts) | 演示数据库、业务词表、指标定义、金问题 |
-| [tests](tests) | 33 个行为测试（模型实测在 `llm:eval`） |
+| [tests](tests) | 35 个行为测试（模型实测在 `llm:eval`） |
 | [scripts/demo.ts](scripts/demo.ts) | 可重复运行的端到端演示 |
 | [scripts/llm-eval.ts](scripts/llm-eval.ts) | 真实模型对 11 条金问题的测量脚本 |
+| [scripts/holdout-eval.ts](scripts/holdout-eval.ts) | 读取仓库外盲留出集并输出聚合结果 |
 | [scripts/platform.ts](scripts/platform.ts) | 启动本地工作台和 Cordis 服务 |
 | [src/platform/server.ts](src/platform/server.ts) | HTTP API、静态文件与工作台状态 |
 | [web](web) | React 工作台界面 |

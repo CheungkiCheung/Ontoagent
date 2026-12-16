@@ -2739,6 +2739,98 @@ pre {
   line-height: 1.7;
 }
 
+.eval-set-hint {
+  margin-top: 10px;
+  color: var(--muted-2);
+  font-size: 10.5px;
+  line-height: 1.7;
+}
+
+.eval-set-hint code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #f1eee6;
+  font-size: 10px;
+}
+
+.holdout-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.holdout-box .field-error {
+  width: 100%;
+}
+
+.holdout-run-card {
+  border-color: #d5e1d8;
+  background: linear-gradient(115deg, #fffdf9, #f8fbf7);
+}
+
+.holdout-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+
+.holdout-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+  background: #faf8f3;
+}
+
+.holdout-stat span {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.holdout-stat strong {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.holdout-categories {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.holdout-categories summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.holdout-category-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.holdout-category-list > span {
+  padding: 3px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 99px;
+  background: #fffdf8;
+}
+
+.holdout-caveat {
+  display: block;
+  margin-top: 12px;
+}
+
 /* Settings */
 
 .settings-grid {

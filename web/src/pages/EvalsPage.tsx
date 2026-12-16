@@ -45,8 +45,12 @@ export function EvalsPage({
   onRefresh: () => Promise<void>
 }) {
   const [running, setRunning] = useState(false)
+  const [runningHoldout, setRunningHoldout] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [holdoutError, setHoldoutError] = useState<string | null>(null)
   const run = state.dev.lastRun
+  const holdout = state.holdout
+  const holdoutRun = holdout.lastRun ?? null
 
   const runEval = async () => {
     setError(null)
@@ -61,7 +65,23 @@ export function EvalsPage({
     }
   }
 
+  const runHoldout = async () => {
+    setHoldoutError(null)
+    setRunningHoldout(true)
+    try {
+      await api.runHoldoutEval()
+      await onRefresh()
+    } catch (cause) {
+      setHoldoutError(errorMessage(cause))
+    } finally {
+      setRunningHoldout(false)
+    }
+  }
+
   const rate = run ? Math.round((run.report.passed / Math.max(1, run.report.total)) * 100) : null
+  const holdoutRate = holdoutRun
+    ? Math.round((holdoutRun.passed / Math.max(1, holdoutRun.total)) * 100)
+    : null
 
   return (
     <>
@@ -102,7 +122,7 @@ export function EvalsPage({
             <span className="eval-set-icon" aria-hidden="true">
               <Icon name="lock" size={20} />
             </span>
-            {state.holdout.configured ? (
+            {holdout.configured ? (
               <Pill tone="green">已配置</Pill>
             ) : (
               <Pill tone="amber">未配置</Pill>
@@ -113,10 +133,30 @@ export function EvalsPage({
             由评测负责人冻结，只返回汇总指标。题目和逐题结果不进入日常开发流程，也不能用来调 prompt。
           </p>
           <p className="eval-set-note">
-            {state.holdout.configured
-              ? '当前工作区已连接盲留出集。'
+            {holdout.configured
+              ? `${holdout.name ?? '盲留出集'} v${holdout.version ?? '?'} · ${holdout.caseCount ?? '?'} 条 · 哈希 ${(holdout.sha256 ?? '').slice(0, 12)}…`
               : '当前工作区没有连接盲留出集。没有它，页面上的数字只是开发集结果。'}
           </p>
+          {holdout.configured ? (
+            <div className="holdout-box">
+              <button
+                type="button"
+                className="btn btn-secondary btn-small"
+                onClick={() => void runHoldout()}
+                disabled={runningHoldout}
+              >
+                {runningHoldout ? <Spinner label="正在评测" /> : '运行盲留出集'}
+                {!runningHoldout ? <Icon name="lock" size={14} /> : null}
+              </button>
+              <span>只返回汇总，不显示题目和逐题结果。</span>
+              {holdoutError ? <div className="field-error">{holdoutError}</div> : null}
+            </div>
+          ) : (
+            <p className="eval-set-hint">
+              通过 <code>ONTOAGENT_HOLDOUT_FILE</code> 或
+              <code>--holdout-file</code> 指定仓库外的文件后重启服务。
+            </p>
+          )}
         </section>
       </div>
 
@@ -173,6 +213,60 @@ export function EvalsPage({
           />
         </section>
       )}
+
+      {holdoutRun ? (
+        <section className="card eval-run-card holdout-run-card">
+          <div className="eval-run-head">
+            <div>
+              <p className="section-label">盲留出集 · 只显示汇总</p>
+              <h2>没拿来调过参的结果</h2>
+              <p className="eval-run-meta">
+                {formatDate(holdoutRun.at)} · 本体 {holdoutRun.ontologyVersion} · 哈希{' '}
+                <code>{holdoutRun.sha256.slice(0, 16)}…</code>
+              </p>
+            </div>
+            <div className="eval-score">
+              <strong>{holdoutRun.passed}</strong>
+              <span>/ {holdoutRun.total}</span>
+              <small>{holdoutRate}% 总通过</small>
+            </div>
+          </div>
+          <div className="progress progress-large">
+            <span style={{ width: `${holdoutRate ?? 0}%` }} />
+          </div>
+          <div className="holdout-stat-grid">
+            <div className="holdout-stat">
+              <span>可答题</span>
+              <strong>
+                {holdoutRun.answerable.passed}/{holdoutRun.answerable.total}
+              </strong>
+            </div>
+            <div className="holdout-stat">
+              <span>正确澄清</span>
+              <strong>
+                {holdoutRun.clarification.passed}/{holdoutRun.clarification.total}
+              </strong>
+            </div>
+            <div className="holdout-stat">
+              <span>执行错误</span>
+              <strong>{holdoutRun.errors}</strong>
+            </div>
+          </div>
+          <details className="holdout-categories">
+            <summary>按类别汇总</summary>
+            <div className="holdout-category-list">
+              {Object.entries(holdoutRun.byCategory).map(([category, counts]) => (
+                <span key={category}>
+                  {category} <strong>{counts.passed}/{counts.total}</strong>
+                </span>
+              ))}
+            </div>
+          </details>
+          <p className="eval-run-caveat holdout-caveat">
+            站点不显示题目或逐题答案。看失败明细会把题目消耗掉，需要换新的 holdout 版本。
+          </p>
+        </section>
+      ) : null}
 
       <section className="eval-principles card">
         <p className="section-label">评测约定</p>

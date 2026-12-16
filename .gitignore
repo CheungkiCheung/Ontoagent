@@ -1,5 +1,6 @@
 node_modules/
 .ontoagent/
+.ontoagent-private/
 .pnpm-store/
 .env
 .env.local

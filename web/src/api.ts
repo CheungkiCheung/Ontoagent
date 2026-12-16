@@ -2,6 +2,7 @@ import type {
   AskResult,
   CandidateRecord,
   DevRun,
+  HoldoutRunRecord,
   MutationPayload,
   PlatformOntologyResponse,
   PlatformState,
@@ -74,6 +75,7 @@ export const api = {
   rollback: (version: string, reason?: string) =>
     post<{ ontology: OntologySummary }>('/api/evolution/rollback', { version, reason }),
   runDevEval: () => post<{ run: DevRun }>('/api/evals/dev/run', {}),
+  runHoldoutEval: () => post<{ run: HoldoutRunRecord }>('/api/evals/holdout/run', {}),
 }
 
 export function errorMessage(error: unknown): string {

@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import type { LoadedHoldout } from '../src/domain/holdout.ts'
 import type { Planner } from '../src/domain/query.ts'
+import { parseHoldoutSet } from '../src/engine/holdout.ts'
 import { LexicalPlanner } from '../src/engine/lexical-planner.ts'
 import { commerceCases } from '../src/examples/commerce.ts'
 import { startPlatformServer, type RunningPlatformServer } from '../src/platform/server.ts'
 import { bootCommerce, stopCommerce, type CommerceKernel } from './helpers.ts'
 
-async function startApi(planner: Planner): Promise<{ kernel: CommerceKernel; api: RunningPlatformServer }> {
+async function startApi(
+  planner: Planner,
+  holdout?: LoadedHoldout,
+): Promise<{ kernel: CommerceKernel; api: RunningPlatformServer }> {
   const kernel = await bootCommerce({ planner })
   const api = await startPlatformServer(kernel.ctx, {
     port: 0,
@@ -14,6 +19,7 @@ async function startApi(planner: Planner): Promise<{ kernel: CommerceKernel; api
     planner,
     plannerInfo: { label: 'Lexical planner' },
     quiet: true,
+    ...(holdout ? { holdout } : {}),
   })
   return { kernel, api }
 }
@@ -164,7 +170,7 @@ test('evolution endpoints gate changes, publish a new version, and keep history 
   assert.equal(invalidMutation.body.error.code, 'INVALID_MUTATION')
 })
 
-test('the dev evaluation endpoint returns a report and the state exposes only dev results', async (t) => {
+test('the dev evaluation endpoint and the blind holdout endpoint expose aggregate results only', async (t) => {
   const { kernel, api } = await startApi(new LexicalPlanner())
   t.after(async () => closeApi(kernel, api))
 
@@ -180,4 +186,62 @@ test('the dev evaluation endpoint returns a report and the state exposes only de
   assert.equal('holdoutCases' in state.body, false)
   const failed = state.body.dev.lastRun.report.results.find((result: any) => !result.passed)
   assert.equal(failed.id, 'sales-overview')
+
+  const unconfigured = await postJson(api, '/api/evals/holdout/run', {})
+  assert.equal(unconfigured.status, 503)
+  assert.equal(unconfigured.body.error.code, 'HOLDOUT_NOT_CONFIGURED')
+
+  const holdout: LoadedHoldout = {
+    set: parseHoldoutSet(
+      JSON.stringify({
+        name: 'unit-holdout',
+        version: '1',
+        cases: [
+          {
+            id: 'answerable-case',
+            question: '2024年各区域的订单金额',
+            category: 'aggregate',
+            expected: commerceCases[0]!.expected,
+          },
+          {
+            id: 'clarification-case',
+            question: '2024年各区域的销售额',
+            category: 'unanswerable',
+            expectClarification: true,
+            acceptableCodes: ['NO_METRIC'],
+          },
+        ],
+      }),
+    ),
+    sha256: 'unit-holdout-sha256',
+  }
+  const holdoutApi = await startPlatformServer(kernel.ctx, {
+    port: 0,
+    cases: commerceCases,
+    planner: new LexicalPlanner(),
+    plannerInfo: { label: 'Lexical planner' },
+    quiet: true,
+    holdout,
+  })
+  try {
+    const before = await getJson(holdoutApi, '/api/state')
+    assert.equal(before.body.holdout.configured, true)
+    assert.equal(before.body.holdout.caseCount, 2)
+    assert.equal(before.body.holdout.name, 'unit-holdout')
+
+    const holdoutRun = await postJson(holdoutApi, '/api/evals/holdout/run', {})
+    assert.equal(holdoutRun.status, 200)
+    assert.equal(holdoutRun.body.run.total, 2)
+    assert.equal(holdoutRun.body.run.passed, 2)
+    assert.deepEqual(holdoutRun.body.run.answerable, { total: 1, passed: 1 })
+    assert.deepEqual(holdoutRun.body.run.clarification, { total: 1, passed: 1 })
+    assert.equal('outcomes' in holdoutRun.body.run, false)
+    assert.equal(JSON.stringify(holdoutRun.body).includes('2024年各区域'), false)
+
+    const after = await getJson(holdoutApi, '/api/state')
+    assert.equal(after.body.holdout.lastRun.passed, 2)
+    assert.equal(JSON.stringify(after.body.holdout).includes('2024年各区域'), false)
+  } finally {
+    await holdoutApi.close()
+  }
 })

@@ -1,8 +1,10 @@
 import type { AskResult } from '../../src/domain/agent.ts'
 import type { CandidateRecord, EvalCase, EvalReport } from '../../src/domain/evolution.ts'
+import type { HoldoutRunRecord } from '../../src/domain/holdout.ts'
 import type { Ontology } from '../../src/domain/ontology.ts'
 
 export type { AskResult, CandidateRecord, EvalCase, EvalReport, Ontology }
+export type { HoldoutRunRecord }
 
 export interface VersionMeta {
   version: string
@@ -48,7 +50,14 @@ export interface PlatformState {
   versions: VersionRow[]
   candidates: CandidateRecord[]
   dev: { cases: EvalCase[]; lastRun: DevRun | null }
-  holdout: { configured: boolean }
+  holdout: {
+    configured: boolean
+    name?: string
+    version?: string
+    caseCount?: number
+    sha256?: string
+    lastRun?: HoldoutRunRecord | null
+  }
   recentAsks: RecentAsk[]
   suggestions: string[]
 }

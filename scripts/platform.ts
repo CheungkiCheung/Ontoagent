@@ -1,9 +1,11 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { LoadedHoldout } from '../src/domain/holdout.ts'
 import type { Planner } from '../src/domain/query.ts'
 import { deepSeekPlannerFromEnv } from '../src/adapters/deepseek-planner.ts'
 import { bootstrapOntology } from '../src/engine/bootstrap.ts'
+import { loadHoldoutFile } from '../src/engine/holdout.ts'
 import { LexicalPlanner } from '../src/engine/lexical-planner.ts'
 import { commerceCases, commerceHints, seedCommerceDatabase } from '../src/examples/commerce.ts'
 import { bootDataAgentKernel } from '../src/kernel/index.ts'
@@ -71,6 +73,23 @@ const suggestions = preferredSuggestions
   .map((id) => commerceCases.find((testCase) => testCase.id === id)?.question)
   .filter((question): question is string => Boolean(question))
 
+const holdoutFile = argument('holdout-file') ?? process.env.ONTOAGENT_HOLDOUT_FILE
+let holdout: LoadedHoldout | undefined
+if (holdoutFile) {
+  try {
+    holdout = loadHoldoutFile(resolve(holdoutFile))
+  } catch (error) {
+    console.error(
+      `Could not load the blind holdout: ${error instanceof Error ? error.message : String(error)}`,
+    )
+    await ctx.fiber.dispose()
+    process.exit(1)
+  }
+  console.log(
+    `Holdout: ${holdout.set.name} v${holdout.set.version}, ${holdout.set.cases.length} cases, sha256 ${holdout.sha256.slice(0, 16)}…`,
+  )
+}
+
 const runtime = await startPlatformServer(ctx, {
   host: '127.0.0.1',
   port: Number(argument('port') ?? process.env.PORT ?? 4320),
@@ -82,6 +101,7 @@ const runtime = await startPlatformServer(ctx, {
   workspaceName: argument('workspace-name') ?? 'Commerce demo',
   sourceLabel: basename(databasePath),
   suggestions,
+  ...(holdoutFile ? { holdout } : {}),
 })
 
 console.log(`OntoAgent platform: ${runtime.url}`)

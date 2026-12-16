@@ -3,11 +3,15 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { EvalCase, EvalReport, CandidateRecord, OntologyMutation } from '../domain/evolution.ts'
+import type { HoldoutRunRecord, LoadedHoldout } from '../domain/holdout.ts'
+import { HOLDOUT_SCORING_VERSION } from '../domain/holdout.ts'
 import { toOntologyBody, type Ontology } from '../domain/ontology.ts'
 import type { Planner } from '../domain/query.ts'
 import { runEval } from '../engine/evaluate.ts'
 import { OntologyMutationError } from '../engine/mutations.ts'
 import { LexicalPlanner } from '../engine/lexical-planner.ts'
+import { evaluateHoldout } from '../engine/holdout.ts'
+import { FileWorkspace } from '../engine/workspace.ts'
 import { EvolutionError } from '../kernel/services.ts'
 
 export interface PlannerInfo {
@@ -45,6 +49,7 @@ export interface PlatformServerOptions {
   sourceLabel?: string
   suggestions?: string[]
   quiet?: boolean
+  holdout?: LoadedHoldout
 }
 
 export interface RunningPlatformServer {
@@ -301,6 +306,8 @@ export async function startPlatformServer(
   const now = options.now ?? (() => new Date().toISOString())
   const recentAsks: RecentAsk[] = []
   let lastDevRun: DevRun | null = null
+  const holdout = options.holdout
+  let lastHoldoutRun: HoldoutRunRecord | null = null
 
   function buildState() {
     const current = ctx.ontology.current
@@ -339,7 +346,18 @@ export async function startPlatformServer(
         })),
         lastRun: lastDevRun,
       },
-      holdout: { configured: false },
+      holdout: {
+        configured: holdout !== undefined,
+        ...(holdout
+          ? {
+              name: holdout.set.name,
+              version: holdout.set.version,
+              caseCount: holdout.set.cases.length,
+              sha256: holdout.sha256,
+            }
+          : {}),
+        lastRun: lastHoldoutRun,
+      },
       recentAsks,
       suggestions: options.suggestions ?? [],
     }
@@ -439,6 +457,33 @@ export async function startPlatformServer(
         report,
       }
       sendJson(res, 200, { run: lastDevRun })
+      return
+    }
+    if (url.pathname === '/api/evals/holdout/run' && method === 'POST') {
+      if (!holdout) {
+        throw new HttpError(
+          503,
+          'HOLDOUT_NOT_CONFIGURED',
+          'No blind holdout file is configured for this server.',
+        )
+      }
+      const current = ctx.ontology.requireCurrent()
+      const evaluation = await evaluateHoldout(holdout.set.cases, (question) => ctx.agent.ask(question))
+      const run: HoldoutRunRecord = {
+        at: now(),
+        ontologyVersion: current.version,
+        name: holdout.set.name,
+        version: holdout.set.version,
+        sha256: holdout.sha256,
+        scoringVersion: HOLDOUT_SCORING_VERSION,
+        ...evaluation.summary,
+      }
+      lastHoldoutRun = run
+      new FileWorkspace(ctx.ontology.workspaceDir).appendLedger({
+        type: 'holdout/evaluated',
+        ...run,
+      })
+      sendJson(res, 200, { run })
       return
     }
     sendJson(res, 404, { error: { code: 'NOT_FOUND', message: `No API route for ${method} ${url.pathname}.` } })
