@@ -2933,6 +2933,243 @@ pre {
 
 /* Responsive */
 
+.onboarding-review {
+  margin-bottom: 18px;
+  border-color: #e6d8b8;
+  background: linear-gradient(115deg, #fffdf7, #fbf7ed);
+}
+
+.draft-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.draft-stat-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 11px 13px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: #fffaf0;
+}
+
+.draft-stat-grid strong {
+  font-size: 20px;
+  font-weight: 620;
+  line-height: 1.1;
+}
+
+.draft-stat-grid span {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.draft-notes {
+  margin: 12px 0;
+  padding: 10px 13px;
+  border-left: 3px solid var(--amber);
+  border-radius: 0 8px 8px 0;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.draft-notes h3,
+.draft-preview-grid h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.draft-notes ul {
+  margin: 5px 0 0;
+  padding-left: 17px;
+}
+
+.draft-preview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+  margin-top: 14px;
+}
+
+.draft-preview-list {
+  display: grid;
+  gap: 7px;
+  max-height: 250px;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.draft-preview-list li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 9px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 11px;
+}
+
+.draft-preview-list li span {
+  color: var(--muted);
+}
+
+.draft-preview-list li small {
+  flex-basis: 100%;
+  color: var(--muted-2);
+  font-size: 10px;
+}
+
+.onboarding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.onboarding-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.onboarding-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.file-hidden {
+  display: none;
+}
+
+.upload-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 9px 11px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.upload-file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.onboarding-side h2 {
+  margin: 4px 0 10px;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+
+.onboarding-steps {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 14px;
+  padding: 0 0 0 18px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.onboarding-steps strong {
+  display: block;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.onboarding-workspaces {
+  margin-top: 18px;
+}
+
+.workspace-option-list {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.workspace-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+
+.workspace-option.active {
+  border-color: #c9dbce;
+  background: #f3f8f3;
+}
+
+.workspace-option-avatar {
+  display: grid;
+  flex: 0 0 auto;
+  width: 31px;
+  height: 31px;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.workspace-option-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.workspace-option-main strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.workspace-option-main span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 880px) {
+  .onboarding-grid,
+  .draft-preview-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .draft-stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1120px) {
   .stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

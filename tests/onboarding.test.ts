@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict'
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import test from 'node:test'
+import { LexicalPlanner } from '../src/engine/lexical-planner.ts'
+import { startPlatformServer, type RunningPlatformServer } from '../src/platform/server.ts'
+import { WorkspaceManager } from '../src/platform/workspaces.ts'
+
+async function getJson(api: RunningPlatformServer, path: string): Promise<{ status: number; body: any }> {
+  const response = await fetch(`${api.url}${path}`)
+  return { status: response.status, body: await response.json() }
+}
+
+async function postJson(
+  api: RunningPlatformServer,
+  path: string,
+  body: unknown,
+): Promise<{ status: number; body: any }> {
+  const response = await fetch(`${api.url}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return { status: response.status, body: await response.json() }
+}
+
+test('an uploaded SQLite source becomes a reviewable draft and only publishes after approval', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'ontoagent-onboarding-'))
+  const sourcePath = join(root, 'inventory.sqlite')
+  const db = new DatabaseSync(sourcePath)
+  db.exec(`
+    CREATE TABLE products (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL
+    );
+    CREATE TABLE stock_moves (
+      id INTEGER PRIMARY KEY,
+      product_id INTEGER NOT NULL REFERENCES products(id),
+      quantity INTEGER NOT NULL,
+      moved_on TEXT NOT NULL,
+      warehouse TEXT NOT NULL
+    );
+    INSERT INTO products (id, name, category) VALUES (1, 'Widget', 'hardware'), (2, 'Gadget', 'hardware');
+    INSERT INTO stock_moves (id, product_id, quantity, moved_on, warehouse)
+      VALUES (1, 1, 12, '2024-02-03', 'east'), (2, 2, 7, '2024-03-04', 'west');
+  `)
+  db.close()
+
+  const manager = new WorkspaceManager({
+    dataDir: join(root, 'platform'),
+    planner: new LexicalPlanner(),
+    plannerInfo: { label: 'Lexical planner' },
+  })
+  await manager.initialize()
+  const api = await startPlatformServer(manager, { port: 0, quiet: true })
+  t.after(async () => {
+    await api.close()
+    await manager.dispose()
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  const initial = await getJson(api, '/api/state')
+  assert.equal(initial.status, 200)
+  assert.equal(initial.body.workspace.name, 'Commerce demo')
+  assert.equal(initial.body.workspaces.length, 1)
+  assert.equal(initial.body.ontology.version, 'v1')
+  assert.equal(initial.body.onboarding, null)
+  const demoId = initial.body.workspace.id as string
+
+  const invalid = await postJson(api, '/api/workspaces', {
+    name: 'Not a database',
+    fileName: 'broken.sqlite',
+    dataBase64: Buffer.from('this is not sqlite').toString('base64'),
+  })
+  assert.equal(invalid.status, 400)
+  assert.equal(invalid.body.error.code, 'INVALID_SQLITE')
+
+  const uploaded = await postJson(api, '/api/workspaces', {
+    name: 'Inventory QA',
+    fileName: 'inventory.sqlite',
+    dataBase64: readFileSync(sourcePath).toString('base64'),
+  })
+  assert.equal(uploaded.status, 200)
+  assert.equal(uploaded.body.workspace.name, 'Inventory QA')
+  assert.equal(uploaded.body.hasDraft, true)
+  const inventoryId = uploaded.body.workspace.id as string
+  assert.notEqual(inventoryId, demoId)
+
+  const draftState = await getJson(api, '/api/state')
+  assert.equal(draftState.body.workspace.id, inventoryId)
+  assert.equal(draftState.body.ontology, null)
+  assert.ok(draftState.body.onboarding)
+  const noPublishedVersionYet = await getJson(api, '/api/ontology')
+  assert.equal(noPublishedVersionYet.status, 404)
+  assert.ok(Object.keys(draftState.body.onboarding.body.entities).includes('products'))
+  assert.ok(Object.keys(draftState.body.onboarding.body.entities).includes('stock_moves'))
+  assert.equal(draftState.body.workspaces.length, 2)
+  assert.equal(draftState.body.workspaces.find((item: any) => item.id === inventoryId).hasDraft, true)
+  assert.equal(draftState.body.workspaces.find((item: any) => item.id === demoId).isActive, false)
+
+  const duplicate = await postJson(api, '/api/workspaces', {
+    name: 'Inventory QA',
+    fileName: 'inventory.sqlite',
+    dataBase64: readFileSync(sourcePath).toString('base64'),
+  })
+  assert.equal(duplicate.status, 409)
+  assert.equal(duplicate.body.error.code, 'DUPLICATE_NAME')
+
+  const published = await postJson(api, '/api/onboarding/publish', {})
+  assert.equal(published.status, 200)
+  assert.equal(published.body.ontology.version, 'v1')
+
+  const publishedState = await getJson(api, '/api/state')
+  assert.equal(publishedState.body.ontology.version, 'v1')
+  assert.equal(publishedState.body.onboarding, null)
+  assert.equal(publishedState.body.workspaces.find((item: any) => item.id === inventoryId).ontologyVersion, 'v1')
+  assert.equal(publishedState.body.workspaces.find((item: any) => item.id === inventoryId).hasDraft, false)
+
+  const switched = await postJson(api, '/api/workspaces/activate', { workspaceId: demoId })
+  assert.equal(switched.status, 200)
+  const demoState = await getJson(api, '/api/state')
+  assert.equal(demoState.body.workspace.id, demoId)
+  assert.equal(demoState.body.ontology.version, 'v1')
+  assert.equal(demoState.body.onboarding, null)
+
+  const noDraft = await postJson(api, '/api/onboarding/publish', {})
+  assert.equal(noDraft.status, 409)
+  assert.equal(noDraft.body.error.code, 'NO_DRAFT')
+
+  const reopened = new WorkspaceManager({
+    dataDir: join(root, 'platform'),
+    planner: new LexicalPlanner(),
+    plannerInfo: { label: 'Lexical planner' },
+  })
+  await reopened.initialize()
+  try {
+    assert.equal(reopened.current().id, demoId)
+    assert.equal(reopened.current().ctx.ontology.current?.version, 'v1')
+    const listings = await reopened.list()
+    assert.equal(listings.length, 2)
+    assert.equal(listings.find((item) => item.id === inventoryId)?.ontologyVersion, 'v1')
+  } finally {
+    await reopened.dispose()
+  }
+})

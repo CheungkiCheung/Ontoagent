@@ -7,8 +7,8 @@ import { HOLDOUT_SCORING_VERSION } from '../src/domain/holdout.ts'
 import { deepSeekPlannerFromEnv, DEEPSEEK_PROMPT_VERSION } from '../src/adapters/deepseek-planner.ts'
 import { loadHoldoutFile, evaluateHoldout } from '../src/engine/holdout.ts'
 import { LexicalPlanner } from '../src/engine/lexical-planner.ts'
-import { bootDataAgentKernel } from '../src/kernel/index.ts'
-import type { PlannerInfo } from '../src/platform/server.ts'
+import type { PlannerInfo } from '../src/platform/types.ts'
+import { WorkspaceManager } from '../src/platform/workspaces.ts'
 
 function argument(name: string): string | undefined {
   const prefix = `--${name}=`
@@ -28,9 +28,6 @@ const holdoutFile = argument('file') ?? process.env.ONTOAGENT_HOLDOUT_FILE
 if (!holdoutFile) throw new Error('Set ONTOAGENT_HOLDOUT_FILE or pass --file=/path/to/holdout.json.')
 const holdout = loadHoldoutFile(resolve(holdoutFile))
 const dataDir = resolve(argument('data') ?? process.env.ONTOAGENT_DATA_DIR ?? join(repoRoot, '.ontoagent', 'platform'))
-const databasePath = join(dataDir, 'commerce.sqlite')
-const workspaceDir = join(dataDir, 'workspace')
-if (!existsSync(databasePath)) throw new Error(`Database not found: ${databasePath}`)
 
 let planner: Planner
 let plannerInfo: PlannerInfo
@@ -55,22 +52,18 @@ function gitOutput(args: string[]): string | undefined {
   }
 }
 
-const ctx = await bootDataAgentKernel({
-  workspaceDir,
-  databasePath,
-  cases: [],
-  planner,
-  now: () => new Date().toISOString(),
-})
-
+const manager = new WorkspaceManager({ dataDir, planner, plannerInfo })
+await manager.initialize()
 try {
-  const current = ctx.ontology.requireCurrent()
-  const evaluation = await evaluateHoldout(holdout.set.cases, (question) => ctx.agent.ask(question))
+  const runtime = manager.current()
+  const current = runtime.ctx.ontology.requireCurrent()
+  const evaluation = await evaluateHoldout(holdout.set.cases, (question) => runtime.ctx.agent.ask(question))
   const codeCommit = gitOutput(['rev-parse', 'HEAD']) ?? 'unknown'
   const dirty = Boolean(gitOutput(['status', '--porcelain']))
   const record = {
     evaluatedAt: evaluation.startedAt,
     code: { commit: codeCommit, dirty },
+    workspace: { id: runtime.id, name: runtime.name, sourceLabel: runtime.sourceLabel },
     holdout: {
       name: holdout.set.name,
       version: holdout.set.version,
@@ -93,5 +86,5 @@ try {
     console.log(`wrote ${destination}`)
   }
 } finally {
-  await ctx.fiber.dispose()
+  await manager.dispose()
 }

@@ -1,55 +1,26 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
-import type { Context } from '@deepseek-ai/cordis'
-import type { EvalCase, EvalReport, CandidateRecord, OntologyMutation } from '../domain/evolution.ts'
-import type { HoldoutRunRecord, LoadedHoldout } from '../domain/holdout.ts'
+import type { OntologyMutation } from '../domain/evolution.ts'
+import type { HoldoutRunRecord } from '../domain/holdout.ts'
 import { HOLDOUT_SCORING_VERSION } from '../domain/holdout.ts'
 import { toOntologyBody, type Ontology } from '../domain/ontology.ts'
-import type { Planner } from '../domain/query.ts'
 import { runEval } from '../engine/evaluate.ts'
 import { OntologyMutationError } from '../engine/mutations.ts'
-import { LexicalPlanner } from '../engine/lexical-planner.ts'
 import { evaluateHoldout } from '../engine/holdout.ts'
 import { FileWorkspace } from '../engine/workspace.ts'
 import { EvolutionError } from '../kernel/services.ts'
+import type { PlatformHost, PlatformRuntime } from './types.ts'
+import { WorkspaceError } from './workspaces.ts'
 
-export interface PlannerInfo {
-  label: string
-  model?: string
-  grounding?: string
-  thinking?: string
-}
-
-export interface RecentAsk {
-  at: string
-  question: string
-  status: 'answered' | 'needs-clarification' | 'error'
-  code?: string
-  latencyMs: number
-  ontologyVersion?: string
-}
-
-export interface DevRun {
-  at: string
-  ontologyVersion: string
-  report: EvalReport
-}
+export type { PlannerInfo, RecentAsk, DevRun } from './types.ts'
 
 export interface PlatformServerOptions {
   host?: string
   port?: number
   staticDir?: string
-  cases?: EvalCase[]
-  /** Use the same planner instance that was passed to the kernel for this to be comparable. */
-  planner?: Planner
-  plannerInfo?: PlannerInfo
   now?: () => string
-  workspaceName?: string
-  sourceLabel?: string
-  suggestions?: string[]
   quiet?: boolean
-  holdout?: LoadedHoldout
 }
 
 export interface RunningPlatformServer {
@@ -106,13 +77,16 @@ function sendText(res: ServerResponse, status: number, text: string): void {
   res.end(text)
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readJsonBody(
+  req: IncomingMessage,
+  maxBytes = 1_000_000,
+): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
     const buffer = chunk as Buffer
     size += buffer.length
-    if (size > 1_000_000) throw new HttpError(413, 'PAYLOAD_TOO_LARGE', 'Request body is larger than 1 MB.')
+    if (size > maxBytes) throw new HttpError(413, 'PAYLOAD_TOO_LARGE', 'Request body is larger than allowed.')
     chunks.push(buffer)
   }
   if (chunks.length === 0) return {}
@@ -286,6 +260,18 @@ function errorResponse(res: ServerResponse, error: unknown): void {
     sendJson(res, 400, { error: { code: error.code, message: error.message } })
     return
   }
+  if (error instanceof WorkspaceError) {
+    const status =
+      error.code === 'WORKSPACE_NOT_FOUND'
+        ? 404
+        : error.code === 'DUPLICATE_NAME' || error.code === 'NO_DRAFT'
+          ? 409
+          : error.code === 'SOURCE_TOO_LARGE'
+            ? 413
+            : 400
+    sendJson(res, status, { error: { code: error.code, message: error.message } })
+    return
+  }
   console.error(error)
   if (!res.headersSent) {
     sendJson(res, 500, { error: { code: 'INTERNAL', message: 'Internal server error.' } })
@@ -295,28 +281,26 @@ function errorResponse(res: ServerResponse, error: unknown): void {
 }
 
 export async function startPlatformServer(
-  ctx: Context,
+  workspaces: PlatformHost,
   options: PlatformServerOptions = {},
 ): Promise<RunningPlatformServer> {
-  const host = options.host ?? '127.0.0.1'
+  const bindHost = options.host ?? '127.0.0.1'
   const requestedPort = options.port ?? 4320
   const staticDir = options.staticDir
-  const cases = options.cases ?? []
-  const planner = options.planner ?? new LexicalPlanner()
   const now = options.now ?? (() => new Date().toISOString())
-  const recentAsks: RecentAsk[] = []
-  let lastDevRun: DevRun | null = null
-  const holdout = options.holdout
-  let lastHoldoutRun: HoldoutRunRecord | null = null
 
-  function buildState() {
+  async function buildState(runtime: PlatformRuntime) {
+    const ctx = runtime.ctx
     const current = ctx.ontology.current
+    const holdout = runtime.holdout
     return {
       workspace: {
-        name: options.workspaceName ?? 'Local workspace',
-        sourceLabel: options.sourceLabel ?? ctx.source.sourceId,
+        id: runtime.id,
+        name: runtime.name,
+        sourceLabel: runtime.sourceLabel,
       },
-      planner: options.plannerInfo ?? { label: 'Lexical (offline)' },
+      workspaces: await workspaces.list(),
+      planner: runtime.plannerInfo,
       ontology: current
         ? {
             ...versionMetadata(current),
@@ -339,12 +323,12 @@ export async function startPlatformServer(
         .filter((item) => item !== null),
       candidates: ctx.evolution.list(),
       dev: {
-        cases: cases.map((testCase) => ({
+        cases: runtime.cases.map((testCase) => ({
           id: testCase.id,
           question: testCase.question,
           expected: testCase.expected,
         })),
-        lastRun: lastDevRun,
+        lastRun: runtime.lastDevRun,
       },
       holdout: {
         configured: holdout !== undefined,
@@ -356,21 +340,30 @@ export async function startPlatformServer(
               sha256: holdout.sha256,
             }
           : {}),
-        lastRun: lastHoldoutRun,
+        lastRun: runtime.lastHoldoutRun,
       },
-      recentAsks,
-      suggestions: options.suggestions ?? [],
+      recentAsks: runtime.recentAsks,
+      suggestions: runtime.suggestions,
+      onboarding: runtime.draft
+        ? {
+            createdAt: runtime.draft.createdAt,
+            notes: runtime.draft.notes,
+            body: runtime.draft.body,
+          }
+        : null,
     }
   }
 
   async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     const method = req.method ?? 'GET'
+    const runtime = workspaces.current()
+    const ctx = runtime.ctx
     if (url.pathname === '/api/health' && method === 'GET') {
       sendJson(res, 200, { ok: true, service: 'ontoagent-platform', startedAt: now() })
       return
     }
     if (url.pathname === '/api/state' && method === 'GET') {
-      sendJson(res, 200, buildState())
+      sendJson(res, 200, await buildState(runtime))
       return
     }
     if (url.pathname === '/api/ontology' && method === 'GET') {
@@ -401,14 +394,14 @@ export async function startPlatformServer(
       const body = await readJsonBody(req)
       const question = requireString(body, 'question', 2000)
       const result = await ctx.agent.ask(question)
-      recentAsks.unshift({
+      runtime.recentAsks.unshift({
         at: now(),
         question,
         status: result.status,
         ...(result.status === 'answered' ? { ontologyVersion: result.ontologyVersion } : { code: result.code }),
         latencyMs: result.latencyMs,
       })
-      recentAsks.splice(8)
+      runtime.recentAsks.splice(8)
       sendJson(res, 200, result)
       return
     }
@@ -430,7 +423,7 @@ export async function startPlatformServer(
       const body = await readJsonBody(req)
       const candidateId = requireString(body, 'candidateId', 100)
       const candidate = ctx.evolution.promote(candidateId)
-      sendJson(res, 200, { candidate, ontology: buildState().ontology })
+      sendJson(res, 200, { candidate, ontology: (await buildState(runtime)).ontology })
       return
     }
     if (url.pathname === '/api/evolution/rollback' && method === 'POST') {
@@ -439,27 +432,28 @@ export async function startPlatformServer(
       if (!/^v\d+$/.test(version)) throw new HttpError(400, 'INVALID_VERSION', 'Version must look like v1.')
       const reason = optionalString(body, 'reason', 1000) ?? 'Rolled back from the workbench.'
       ctx.evolution.rollback(version, reason)
-      sendJson(res, 200, { ontology: buildState().ontology })
+      sendJson(res, 200, { ontology: (await buildState(runtime)).ontology })
       return
     }
     if (url.pathname === '/api/evals/dev/run' && method === 'POST') {
       const current = ctx.ontology.requireCurrent()
       const report = await runEval({
         body: toOntologyBody(current),
-        cases,
+        cases: runtime.cases,
         source: ctx.source,
-        planner,
+        planner: runtime.planner,
         now: now(),
       })
-      lastDevRun = {
+      runtime.lastDevRun = {
         at: now(),
         ontologyVersion: current.version,
         report,
       }
-      sendJson(res, 200, { run: lastDevRun })
+      sendJson(res, 200, { run: runtime.lastDevRun })
       return
     }
     if (url.pathname === '/api/evals/holdout/run' && method === 'POST') {
+      const holdout = runtime.holdout
       if (!holdout) {
         throw new HttpError(
           503,
@@ -478,7 +472,7 @@ export async function startPlatformServer(
         scoringVersion: HOLDOUT_SCORING_VERSION,
         ...evaluation.summary,
       }
-      lastHoldoutRun = run
+      runtime.lastHoldoutRun = run
       new FileWorkspace(ctx.ontology.workspaceDir).appendLedger({
         type: 'holdout/evaluated',
         ...run,
@@ -486,11 +480,48 @@ export async function startPlatformServer(
       sendJson(res, 200, { run })
       return
     }
+    if (url.pathname === '/api/workspaces' && method === 'GET') {
+      sendJson(res, 200, { workspaces: await workspaces.list() })
+      return
+    }
+    if (url.pathname === '/api/workspaces' && method === 'POST') {
+      const body = await readJsonBody(req, 16_000_000)
+      const name = requireString(body, 'name', 60)
+      const fileName = requireString(body, 'fileName', 200)
+      const dataBase64 = requireString(body, 'dataBase64', 16_000_000)
+      if (!/^[A-Za-z0-9+/=\s]+$/.test(dataBase64)) {
+        throw new HttpError(400, 'INVALID_FILE', 'dataBase64 must be base64 text.')
+      }
+      const created = await workspaces.createFromSqlite({
+        name,
+        fileName,
+        bytes: Buffer.from(dataBase64, 'base64'),
+      })
+      sendJson(res, 200, {
+        workspace: { id: created.id, name: created.name, sourceLabel: created.sourceLabel },
+        hasDraft: created.draft !== null,
+      })
+      return
+    }
+    if (url.pathname === '/api/workspaces/activate' && method === 'POST') {
+      const body = await readJsonBody(req)
+      const workspaceId = requireString(body, 'workspaceId', 80)
+      const activated = await workspaces.activate(workspaceId)
+      sendJson(res, 200, {
+        workspace: { id: activated.id, name: activated.name, sourceLabel: activated.sourceLabel },
+      })
+      return
+    }
+    if (url.pathname === '/api/onboarding/publish' && method === 'POST') {
+      const published = await workspaces.publishDraft()
+      sendJson(res, 200, { ontology: (await buildState(published)).ontology })
+      return
+    }
     sendJson(res, 404, { error: { code: 'NOT_FOUND', message: `No API route for ${method} ${url.pathname}.` } })
   }
 
   const server = createServer((req, res) => {
-    const url = new URL(req.url ?? '/', `http://${host}`)
+    const url = new URL(req.url ?? '/', `http://${bindHost}`)
     void (async () => {
       if (url.pathname.startsWith('/api/')) {
         assertLocalJsonMutation(req)
@@ -521,7 +552,7 @@ export async function startPlatformServer(
 
   await new Promise<void>((resolveListen, rejectListen) => {
     server.once('error', rejectListen)
-    server.listen(requestedPort, host, () => {
+    server.listen(requestedPort, bindHost, () => {
       server.off('error', rejectListen)
       resolveListen()
     })
@@ -530,9 +561,9 @@ export async function startPlatformServer(
   const port = typeof address === 'object' && address !== null ? address.port : requestedPort
   return {
     server,
-    host,
+    host: bindHost,
     port,
-    url: `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`,
+    url: `http://${bindHost === '0.0.0.0' ? '127.0.0.1' : bindHost}:${port}`,
     close: () =>
       new Promise<void>((resolveClose, rejectClose) => {
         server.close((error) => {

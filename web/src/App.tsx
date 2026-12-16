@@ -11,11 +11,13 @@ import { OntologyPage } from './pages/OntologyPage.tsx'
 import { EvolvePage } from './pages/EvolvePage.tsx'
 import { EvalsPage } from './pages/EvalsPage.tsx'
 import { SettingsPage } from './pages/SettingsPage.tsx'
+import { OnboardingPage } from './pages/OnboardingPage.tsx'
 
-type Route = 'overview' | 'ask' | 'ontology' | 'evolve' | 'evals' | 'settings'
+type Route = 'overview' | 'onboarding' | 'ask' | 'ontology' | 'evolve' | 'evals' | 'settings'
 
 const NAVIGATION: Array<{ id: Route; label: string; icon: IconName }> = [
   { id: 'overview', label: '概览', icon: 'overview' },
+  { id: 'onboarding', label: '数据源', icon: 'database' },
   { id: 'ask', label: '提问', icon: 'ask' },
   { id: 'ontology', label: '本体', icon: 'ontology' },
   { id: 'evolve', label: '改进', icon: 'evolve' },
@@ -24,7 +26,7 @@ const NAVIGATION: Array<{ id: Route; label: string; icon: IconName }> = [
 
 function routeFromHash(): Route {
   const candidate = window.location.hash.replace(/^#\/?/, '').split('?')[0]
-  const routes: Route[] = ['overview', 'ask', 'ontology', 'evolve', 'evals', 'settings']
+  const routes: Route[] = ['overview', 'onboarding', 'ask', 'ontology', 'evolve', 'evals', 'settings']
   return routes.includes(candidate as Route) ? (candidate as Route) : 'overview'
 }
 
@@ -129,6 +131,9 @@ export function App() {
 
   let page: ReactNode
   switch (route) {
+    case 'onboarding':
+      page = <OnboardingPage state={state} onRefresh={load} onNavigate={navigate} />
+      break
     case 'ask':
       page = <AskPage state={state} seed={askSeed} onRefresh={load} onNavigate={navigate} />
       break
@@ -201,13 +206,17 @@ export function App() {
         <div className="sidebar-spacer" />
 
         <div className="sidebar-version">
-          <a href="#/ontology" className="version-link">
+          <a href={state.ontology ? '#/ontology' : '#/onboarding'} className="version-link">
             <span className="version-orbit" aria-hidden="true" />
             <span>
               <span className="version-kicker">当前本体</span>
-              <strong>{state.ontology?.version ?? '尚未发布'}</strong>
+              <strong>{state.ontology?.version ?? (state.onboarding ? '草稿待审' : '尚未发布')}</strong>
             </span>
-            {state.ontology ? <Pill tone="green" dot>在线</Pill> : null}
+            {state.ontology ? (
+              <Pill tone="green" dot>在线</Pill>
+            ) : state.onboarding ? (
+              <Pill tone="amber" dot>草稿</Pill>
+            ) : null}
           </a>
         </div>
 
@@ -243,7 +252,7 @@ export function App() {
               {state.planner.model ? ` · ${state.planner.model}` : ''}
             </span>
             <span className="topbar-meta" title="当前生效的本体版本">
-              本体 {state.ontology?.version ?? '—'}
+              本体 {state.ontology?.version ?? (state.onboarding ? '草稿' : '—')}
             </span>
           </div>
         </header>

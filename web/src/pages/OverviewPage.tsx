@@ -290,7 +290,9 @@ export function OverviewPage({
                 <small>用于调参与门禁</small>
               </span>
               <span>
-                <Pill tone="amber">盲留出集 · 未配置</Pill>
+                <Pill tone={state.holdout.configured ? 'green' : 'amber'}>
+                  盲留出集 · {state.holdout.configured ? `${state.holdout.caseCount ?? ''} 题已连接` : '未配置'}
+                </Pill>
                 <small>只用于里程碑评审</small>
               </span>
             </div>

@@ -6,22 +6,69 @@ import { parseHoldoutSet } from '../src/engine/holdout.ts'
 import { LexicalPlanner } from '../src/engine/lexical-planner.ts'
 import { commerceCases } from '../src/examples/commerce.ts'
 import { startPlatformServer, type RunningPlatformServer } from '../src/platform/server.ts'
+import type { PlatformHost, PlatformRuntime, WorkspaceListing } from '../src/platform/types.ts'
 import { bootCommerce, stopCommerce, type CommerceKernel } from './helpers.ts'
+
+function hostFromKernel(
+  kernel: CommerceKernel,
+  planner: Planner,
+  holdout?: LoadedHoldout,
+): { host: PlatformHost; runtime: PlatformRuntime } {
+  const runtime: PlatformRuntime = {
+    id: 'test-workspace',
+    name: 'Test commerce',
+    sourceLabel: 'commerce.sqlite',
+    ctx: kernel.ctx,
+    cases: commerceCases,
+    planner,
+    plannerInfo: { label: 'Lexical planner' },
+    suggestions: [],
+    ...(holdout ? { holdout } : {}),
+    recentAsks: [],
+    lastDevRun: null,
+    lastHoldoutRun: null,
+    draft: null,
+  }
+  const listing = async (): Promise<WorkspaceListing[]> => [
+    {
+      id: runtime.id,
+      name: runtime.name,
+      sourceLabel: runtime.sourceLabel,
+      createdAt: '2026-12-16T12:00:00.000Z',
+      isActive: true,
+      ontologyVersion: runtime.ctx.ontology.current?.version ?? null,
+      counts: null,
+      hasDraft: runtime.draft !== null,
+    },
+  ]
+  return {
+    runtime,
+    host: {
+      current: () => runtime,
+      list: listing,
+      createFromSqlite: async () => {
+        throw new Error('onboarding is not configured in this test host')
+      },
+      activate: async (id) => {
+        if (id !== runtime.id) throw new Error('unknown workspace')
+        return runtime
+      },
+      publishDraft: async () => runtime,
+    },
+  }
+}
 
 async function startApi(
   planner: Planner,
   holdout?: LoadedHoldout,
-): Promise<{ kernel: CommerceKernel; api: RunningPlatformServer }> {
+): Promise<{ kernel: CommerceKernel; api: RunningPlatformServer; runtime: PlatformRuntime }> {
   const kernel = await bootCommerce({ planner })
-  const api = await startPlatformServer(kernel.ctx, {
+  const { host, runtime } = hostFromKernel(kernel, planner, holdout)
+  const api = await startPlatformServer(host, {
     port: 0,
-    cases: commerceCases,
-    planner,
-    plannerInfo: { label: 'Lexical planner' },
     quiet: true,
-    ...(holdout ? { holdout } : {}),
   })
-  return { kernel, api }
+  return { kernel, api, runtime }
 }
 
 async function getJson(
@@ -171,7 +218,7 @@ test('evolution endpoints gate changes, publish a new version, and keep history 
 })
 
 test('the dev evaluation endpoint and the blind holdout endpoint expose aggregate results only', async (t) => {
-  const { kernel, api } = await startApi(new LexicalPlanner())
+  const { kernel, api, runtime } = await startApi(new LexicalPlanner())
   t.after(async () => closeApi(kernel, api))
 
   const run = await postJson(api, '/api/evals/dev/run', {})
@@ -215,33 +262,22 @@ test('the dev evaluation endpoint and the blind holdout endpoint expose aggregat
     ),
     sha256: 'unit-holdout-sha256',
   }
-  const holdoutApi = await startPlatformServer(kernel.ctx, {
-    port: 0,
-    cases: commerceCases,
-    planner: new LexicalPlanner(),
-    plannerInfo: { label: 'Lexical planner' },
-    quiet: true,
-    holdout,
-  })
-  try {
-    const before = await getJson(holdoutApi, '/api/state')
-    assert.equal(before.body.holdout.configured, true)
-    assert.equal(before.body.holdout.caseCount, 2)
-    assert.equal(before.body.holdout.name, 'unit-holdout')
+  runtime.holdout = holdout
+  const before = await getJson(api, '/api/state')
+  assert.equal(before.body.holdout.configured, true)
+  assert.equal(before.body.holdout.caseCount, 2)
+  assert.equal(before.body.holdout.name, 'unit-holdout')
 
-    const holdoutRun = await postJson(holdoutApi, '/api/evals/holdout/run', {})
-    assert.equal(holdoutRun.status, 200)
-    assert.equal(holdoutRun.body.run.total, 2)
-    assert.equal(holdoutRun.body.run.passed, 2)
-    assert.deepEqual(holdoutRun.body.run.answerable, { total: 1, passed: 1 })
-    assert.deepEqual(holdoutRun.body.run.clarification, { total: 1, passed: 1 })
-    assert.equal('outcomes' in holdoutRun.body.run, false)
-    assert.equal(JSON.stringify(holdoutRun.body).includes('2024年各区域'), false)
+  const holdoutRun = await postJson(api, '/api/evals/holdout/run', {})
+  assert.equal(holdoutRun.status, 200)
+  assert.equal(holdoutRun.body.run.total, 2)
+  assert.equal(holdoutRun.body.run.passed, 2)
+  assert.deepEqual(holdoutRun.body.run.answerable, { total: 1, passed: 1 })
+  assert.deepEqual(holdoutRun.body.run.clarification, { total: 1, passed: 1 })
+  assert.equal('outcomes' in holdoutRun.body.run, false)
+  assert.equal(JSON.stringify(holdoutRun.body).includes('2024年各区域'), false)
 
-    const after = await getJson(holdoutApi, '/api/state')
-    assert.equal(after.body.holdout.lastRun.passed, 2)
-    assert.equal(JSON.stringify(after.body.holdout).includes('2024年各区域'), false)
-  } finally {
-    await holdoutApi.close()
-  }
+  const after = await getJson(api, '/api/state')
+  assert.equal(after.body.holdout.lastRun.passed, 2)
+  assert.equal(JSON.stringify(after.body.holdout).includes('2024年各区域'), false)
 })

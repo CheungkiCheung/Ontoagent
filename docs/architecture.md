@@ -132,29 +132,35 @@ proposed ──> passed ──> promoted
 ## 持久化布局
 
 ```text
-<workspace>/
-  ontology/v1.json
-  ontology/v2.json
-  state.json
-  candidates/c-<hash>.json
-  ledger.jsonl
+<dataDir>/
+  workspaces.json              # activeId 和工作区列表
+  workspaces/<id>/
+    source.sqlite
+    workspace/                 # 版本、当前指针、候选与账本
+      ontology/v1.json
+      state.json
+      candidates/c-<hash>.json
+      ledger.jsonl
+    drafts/onboarding.json     # 未发布的数据源草稿
 ```
 
-JSON 写入使用同目录临时文件再重命名，避免读者看到半写入的文件。workspace 只有一个进程内的写入者。多个进程同时写、文件锁和崩溃中的候选恢复还没有实现。演示脚本会重建 `.ontoagent/demo` 这一个固定目录，测试每个用例使用独立临时目录并在结束时删除。
+旧布局 `<dataDir>/commerce.sqlite` 与 `<dataDir>/workspace` 会在第一次用新版本启动时迁移为 `workspaces/commerce-demo/`。JSON 写入使用同目录临时文件再重命名，避免读者看到半写入的文件。每个工作区在同一时间只由一个 active Context 写入；多个进程同时写、文件锁和崩溃中的候选恢复还没有实现。演示脚本会重建 `.ontoagent/demo` 这一个固定目录，测试每个用例使用独立临时目录并在结束时删除。
 
 ## 本地工作台
 
-[src/platform/server.ts](../src/platform/server.ts) 在同一个 Cordis 应用之上提供本地 HTTP API 和静态文件服务。它不改变领域层：`/api/ask` 调 `ctx.agent.ask()`，`/api/evolution/*` 调 `ctx.evolution` 的 propose、evaluate、promote 和 rollback，`/api/ontology` 读取不可变版本。API 输入在这里做边界校验，错误以带 code 的 JSON 返回。
+[src/platform/workspaces.ts](../src/platform/workspaces.ts) 管理多个本地工作区：每个工作区有独立的 SQLite、workspace 目录和一个从 `bootDataAgentKernel()` 启动的 Cordis Context。`workspaces.json` 保存 activeId。`src/platform/server.ts` 的每个请求从 Host 取当前 runtime，不在领域层之外复制服务逻辑：`/api/ask` 调 `ctx.agent.ask()`，`/api/evolution/*` 调 `ctx.evolution`，`/api/ontology` 读取不可变版本。
 
-React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node 服务托管。界面用 hash 路由分为概览、提问、本体、改进、评测和设置。浏览器只和 `/api/*` 通信，模型密钥留在服务器进程。第一次打开时，平台根据本地 workspace 的当前状态显示上手进度，不伪造“已完成”的入口。`pnpm ui:smoke` 用无头 Chrome 访问六个页面并发起一次真实提问，截图存到 `.ontoagent/screenshots`。
+数据源页通过 `POST /api/workspaces` 上传 SQLite（JSON 里的 base64，最大 8 MB）。服务检查文件头和大小，写入该工作区的 `source.sqlite`，读取快照并生成 `drafts/onboarding.json`；这时 `ontology` 仍为空，问答拿不到草稿。用户在数据源页审核后调用 `POST /api/onboarding/publish`，才把草稿交给 `OntologyService.publish()` 成为 v1。`POST /api/workspaces/activate` 切换 activeId。`bootstrapOntology()` 在没有提示时只按结构推断，因此这个流程得到的是待确认草稿，不是经过业务复核的完整业务本体。
 
-有几个状态只在这个 Node 进程中：`recentAsks` 最近提问列表和最近一次开发集运行结果。重启平台后它们会消失；本体版本、候选和账本仍在 workspace 里。第一阶段的下一步会把评测运行和平台状态落盘。平台默认只监听 `127.0.0.1:4320`，没有登录或租户权限，不能直接暴露到公网。变更 API 要求 `content-type: application/json`，并拒绝 `Sec-Fetch-Site: cross-site` 或非本地的 `Origin`。这只挡住浏览器的跨站简单请求，不是用户认证。
+React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node 服务托管。界面用 hash 路由分为概览、数据源、提问、本体、改进、评测和设置。浏览器只和 `/api/*` 通信，模型密钥留在服务器进程。第一次打开时，平台根据本地 workspace 的当前状态显示上手进度，不伪造“已完成”的入口。`pnpm ui:smoke` 用无头 Chrome 访问七个页面并发起一次真实提问，截图存到 `.ontoagent/screenshots`。
+
+有几个状态只在对应工作区的 Node 运行时里：`recentAsks` 最近提问列表、最近一次开发集运行结果和最近一次盲留出集汇总。重启平台后它们会消失；本体版本、候选、草稿和账本仍在 workspace 里。平台默认只监听 `127.0.0.1:4320`，没有登录或租户权限，不能直接暴露到公网。变更 API 要求 `content-type: application/json`，并拒绝 `Sec-Fetch-Site: cross-site` 或非本地的 `Origin`。这只挡住浏览器的跨站简单请求，不是用户认证。
 
 盲留出集由 `ONTOAGENT_HOLDOUT_FILE` 或 `--holdout-file` 指定。文件不进入 Git，推荐放在工作区之外；当前本地样本放在被忽略的 `.ontoagent-private/` 目录。启动时 `loadHoldoutFile()` 在 [src/engine/holdout.ts](../src/engine/holdout.ts) 校验结构并记录 sha256。`POST /api/evals/holdout/run` 使用同一个 `ctx.agent.ask()` 运行，state 和 API 只返回 `HoldoutRunRecord` 聚合，不含题面、expected、逐题 outcome 或原因。每个类别也只报告通过数与总数。每次运行把聚合写进 workspace 的追加式账本。CLI [scripts/holdout-eval.ts](../scripts/holdout-eval.ts) 读取同一格式，默认只打印聚合 manifest。
 
 ## 已验证的行为
 
-`pnpm check` 运行类型检查和 35 个行为测试，全部通过。测试断言可观察的答案、SQL 结果和状态。编译器测试会锁定生成的 SQL 形状和参数，因为 SQL 本身就是对外返回的可追溯产物。
+`pnpm check` 运行类型检查和 36 个行为测试，全部通过。测试断言可观察的答案、SQL 结果和状态。编译器测试会锁定生成的 SQL 形状和参数，因为 SQL 本身就是对外返回的可追溯产物。
 
 | 测试文件 | 覆盖 |
 | --- | --- |
@@ -166,11 +172,12 @@ React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node �
 | [tests/safety.test.ts](../tests/safety.test.ts) | 复合主键不放行反向连接、重叠采样值的具体值与澄清、planner 隔离与报错、变更评测的同类隔离 |
 | [tests/deepseek-planner.test.ts](../tests/deepseek-planner.test.ts) | JSON 请求、计划解析与编译、澄清、非法输出、重试、密钥不泄露、thinking 请求和严格指标 grounding |
 | [tests/platform.test.ts](../tests/platform.test.ts) | 工作台状态、问答 API、变更的提议/评测/发布/回滚、版本历史读取和开发集评测 |
+| [tests/onboarding.test.ts](../tests/onboarding.test.ts) | SQLite 上传、草稿隔离、重复名称拒绝、审核发布和工作区切换 |
 | [tests/holdout.test.ts](../tests/holdout.test.ts) | 盲留出集文件校验、可答/澄清计分、按类别汇总和错误计数 |
 
-演示结果来自 [scripts/demo.ts](../scripts/demo.ts)：从 SQLite 快照发布 `v1`，11 条金问题通过 10 条，增加“销售额”同义指标后通过 11 条，没有回归，发布 `v2`。这 11 条同时用于选型和门禁，还没拆出留出集。这是功能回归结果，不是泛化证据，也不是性能基准。
+演示结果来自 [scripts/demo.ts](../scripts/demo.ts)：从 SQLite 快照发布 `v1`，11 条金问题通过 10 条，增加“销售额”同义指标后通过 11 条，没有回归，发布 `v2`。这 11 条是开发集和门禁集；盲留出集另有 24 条，结果记录在 [首轮盲留出测量](measurements/2026-12-17-holdout-commerce-v1.md)。这不是泛化证据，也不是性能基准。
 
-真实模型测量用 [scripts/llm-eval.ts](../scripts/llm-eval.ts) 单独运行。当前记录是单机串行、每模型 3 轮共 33 次。严格模式两模型都是 30/33，3 次失败都是 `v1` 里预期缺同义词的 `sales-overview`。它仍使用同一批 11 条题，不能当留出集结论。
+真实模型测量用 [scripts/llm-eval.ts](../scripts/llm-eval.ts) 单独运行。当前记录是单机串行、每模型 3 轮共 33 次。严格模式两模型都是 30/33，3 次失败都是 `v1` 里预期缺同义词的 `sales-overview`。它仍使用同一批 11 条开发题，不能当留出集结论。
 
 ## 已知限制与下一步
 
@@ -178,9 +185,9 @@ React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node �
 - 默认内核使用词法 planner；DeepSeek planner 要在 boot 时注入。严格 grounding 只检查指标词项，维度和过滤词项未覆盖；thinking 模式和多轮还没有实测。
 - 只支持显式年份和月份的时间过滤，没有同比、环比、时间粒度分组和多轮上下文。
 - 只支持同义词变更。指标定义变更、关系基数变更、新增指标需要各自的验证规则。
-- 候选评测每次跑全量金问题，没有缓存、并行或分层。当前 11 条同时用于选型和门禁，没有留出集。规模扩大前要拆快速回归集、留出集和客户私有集。
+- 候选评测每次跑全量金问题，没有缓存、并行或分层。当前 11 条只作为开发集和门禁；盲留出集另存，不用于候选门禁。规模扩大前要拆快速回归集、留出集和客户私有集。
 - 模型实测里 `temperature: 0` 仍出现单次漏日期过滤的波动。现在只有小样本串行观察，没有交错或足够重复。
-- 本地工作台只服务一个 `127.0.0.1` 进程；没有登录或账号权限。变更接口有本地同源 JSON 校验，但没有用户认证。最近提问与最近评测只在内存里，重启会丢。任意 SQLite 的接入界面还没有进入平台。
+- 本地工作台只服务一个 `127.0.0.1` 进程；没有登录或账号权限。变更接口有本地同源 JSON 校验，但没有用户认证。最近提问与最近评测只在内存里，重启会丢。数据源页只支持上传单个不超过 8 MB 的 SQLite 并生成自动草稿；草稿不支持字段级编辑或指标口径修改，没有放弃草稿、重命名或删除工作区，也没有跨源合并。
 - `ctx.isolate()` 尚未用于候选影子服务。目前先评测候选本体身体，纯函数使其不污染当前服务。
 - 没有鉴权、多租户隔离、审批工作流、连接器密钥管理、部署和可观测性。
 - Node 内置 `node:sqlite` 仍标记为 experimental。它适合当前验证，进入生产前要评估替代驱动。

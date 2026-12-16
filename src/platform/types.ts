@@ -1,0 +1,87 @@
+import type { Context } from '@deepseek-ai/cordis'
+import type { EvalCase, EvalReport } from '../domain/evolution.ts'
+import type { HoldoutRunRecord, LoadedHoldout } from '../domain/holdout.ts'
+import type { Ontology, OntologyBody } from '../domain/ontology.ts'
+import type { Planner } from '../domain/query.ts'
+
+export interface PlannerInfo {
+  label: string
+  model?: string
+  grounding?: string
+  thinking?: string
+}
+
+export interface RecentAsk {
+  at: string
+  question: string
+  status: 'answered' | 'needs-clarification' | 'error'
+  code?: string
+  latencyMs: number
+  ontologyVersion?: string
+}
+
+export interface DevRun {
+  at: string
+  ontologyVersion: string
+  report: EvalReport
+}
+
+export interface OnboardingDraft {
+  createdAt: string
+  notes: string[]
+  body: OntologyBody
+}
+
+export interface WorkspaceCounts {
+  entities: number
+  relations: number
+  metrics: number
+  properties: number
+}
+
+export interface WorkspaceListing {
+  id: string
+  name: string
+  sourceLabel: string
+  createdAt: string
+  isActive: boolean
+  ontologyVersion: string | null
+  counts: WorkspaceCounts | null
+  hasDraft: boolean
+  draftCreatedAt?: string
+}
+
+/**
+ * One live Cordis application plus the UI-level state for one tenant
+ * workspace. The Context owns services; this record only adds presentation
+ * state that is not persisted yet.
+ */
+export interface PlatformRuntime {
+  id: string
+  name: string
+  sourceLabel: string
+  ctx: Context
+  cases: EvalCase[]
+  planner: Planner
+  plannerInfo: PlannerInfo
+  suggestions: string[]
+  holdout?: LoadedHoldout
+  recentAsks: RecentAsk[]
+  lastDevRun: DevRun | null
+  lastHoldoutRun: HoldoutRunRecord | null
+  draft: OnboardingDraft | null
+}
+
+export interface CreateSqliteWorkspaceInput {
+  name: string
+  fileName: string
+  bytes: Buffer
+}
+
+export interface PlatformHost {
+  current(): PlatformRuntime
+  list(): Promise<WorkspaceListing[]>
+  createFromSqlite(input: CreateSqliteWorkspaceInput): Promise<PlatformRuntime>
+  activate(id: string): Promise<PlatformRuntime>
+  publishDraft(): Promise<PlatformRuntime>
+}

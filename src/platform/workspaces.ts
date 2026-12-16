@@ -1,0 +1,362 @@
+import { randomUUID } from 'node:crypto'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { basename, join, resolve } from 'node:path'
+import type { LoadedHoldout } from '../domain/holdout.ts'
+import type { Planner } from '../domain/query.ts'
+import { bootstrapOntology } from '../engine/bootstrap.ts'
+import { FileWorkspace } from '../engine/workspace.ts'
+import { commerceCases, commerceHints, seedCommerceDatabase } from '../examples/commerce.ts'
+import { bootDataAgentKernel } from '../kernel/index.ts'
+import type {
+  CreateSqliteWorkspaceInput,
+  OnboardingDraft,
+  PlannerInfo,
+  PlatformHost,
+  PlatformRuntime,
+  WorkspaceCounts,
+  WorkspaceListing,
+} from './types.ts'
+
+const DEMO_ID = 'commerce-demo'
+const MAX_SQLITE_BYTES = 8 * 1024 * 1024
+const SQLITE_HEADER = 'SQLite format 3\u0000'
+const SUGGESTION_IDS = ['revenue-by-region', 'top-products-by-units', 'revenue-east-china']
+
+type WorkspaceErrorCode =
+  | 'INVALID_NAME'
+  | 'DUPLICATE_NAME'
+  | 'INVALID_SQLITE'
+  | 'SOURCE_TOO_LARGE'
+  | 'WORKSPACE_NOT_FOUND'
+  | 'NO_DRAFT'
+
+export class WorkspaceError extends Error {
+  readonly code: WorkspaceErrorCode
+
+  constructor(code: WorkspaceErrorCode, message: string) {
+    super(message)
+    this.name = 'WorkspaceError'
+    this.code = code
+  }
+}
+
+interface WorkspaceRecord {
+  id: string
+  name: string
+  sourceName: string
+  createdAt: string
+}
+
+interface WorkspaceManifest {
+  version: 1
+  activeId: string
+  workspaces: WorkspaceRecord[]
+}
+
+export interface WorkspaceManagerOptions {
+  dataDir: string
+  planner: Planner
+  plannerInfo: PlannerInfo
+  holdout?: LoadedHoldout
+}
+
+function now(): string {
+  return new Date().toISOString()
+}
+
+function countOntology(ontology: { entities: Record<string, { properties: Record<string, unknown> }>; relations: Record<string, unknown>; metrics: Record<string, unknown> }): WorkspaceCounts {
+  const entities = Object.values(ontology.entities)
+  return {
+    entities: entities.length,
+    relations: Object.keys(ontology.relations).length,
+    metrics: Object.keys(ontology.metrics).length,
+    properties: entities.reduce((total, entity) => total + Object.keys(entity.properties).length, 0),
+  }
+}
+
+export function isSqliteBytes(bytes: Uint8Array): boolean {
+  if (bytes.length < 16) return false
+  return Buffer.from(bytes.subarray(0, 16)).toString('latin1') === SQLITE_HEADER
+}
+
+/**
+ * Owns one Cordis Context per local workspace. A workspace is a directory with
+ * its source SQLite file and an independent ontology/candidate history. Only
+ * the active workspace's Context accepts requests; switching is explicit.
+ */
+export class WorkspaceManager implements PlatformHost {
+  readonly dataDir: string
+  private readonly manifestFile: string
+  private readonly workspacesDir: string
+  private records: WorkspaceRecord[] = []
+  private activeId = ''
+  private readonly runtimes = new Map<string, PlatformRuntime>()
+  private readonly options: WorkspaceManagerOptions
+
+  constructor(options: WorkspaceManagerOptions) {
+    this.options = options
+    this.dataDir = resolve(options.dataDir)
+    this.manifestFile = join(this.dataDir, 'workspaces.json')
+    this.workspacesDir = join(this.dataDir, 'workspaces')
+  }
+
+  async initialize(): Promise<void> {
+    mkdirSync(this.workspacesDir, { recursive: true })
+    let manifest = this.loadManifest()
+    if (!manifest) {
+      const legacyDatabase = join(this.dataDir, 'commerce.sqlite')
+      const legacyWorkspace = join(this.dataDir, 'workspace')
+      const demoDir = join(this.workspacesDir, DEMO_ID)
+      if (existsSync(legacyDatabase) || existsSync(legacyWorkspace)) {
+        mkdirSync(demoDir, { recursive: true })
+        const migratedDatabase = this.sourceFile(DEMO_ID)
+        const migratedWorkspace = this.workspaceDir(DEMO_ID)
+        if (existsSync(legacyDatabase) && !existsSync(migratedDatabase)) {
+          renameSync(legacyDatabase, migratedDatabase)
+        }
+        if (existsSync(legacyWorkspace) && !existsSync(migratedWorkspace)) {
+          renameSync(legacyWorkspace, migratedWorkspace)
+        }
+      }
+      manifest = {
+        version: 1,
+        activeId: DEMO_ID,
+        workspaces: [
+          {
+            id: DEMO_ID,
+            name: 'Commerce demo',
+            sourceName: 'commerce.sqlite',
+            createdAt: now(),
+          },
+        ],
+      }
+      this.records = manifest.workspaces
+      this.activeId = manifest.activeId
+      this.writeManifest()
+    } else {
+      this.records = manifest.workspaces
+      this.activeId = manifest.activeId
+    }
+    if (!this.records.some((record) => record.id === this.activeId)) {
+      this.activeId = this.records[0]?.id ?? ''
+    }
+    if (!this.activeId) throw new Error('The workspace manifest has no usable active workspace.')
+    await this.loadRuntime(this.record(this.activeId))
+  }
+
+  current(): PlatformRuntime {
+    const runtime = this.runtimes.get(this.activeId)
+    if (!runtime) throw new Error('Workspace manager is not initialized.')
+    return runtime
+  }
+
+  async list(): Promise<WorkspaceListing[]> {
+    return this.records.map((record) => {
+      const runtime = this.runtimes.get(record.id)
+      let ontology = runtime?.ctx.ontology.current
+      if (!ontology) {
+        try {
+          ontology = new FileWorkspace(this.workspaceDir(record.id)).loadActive()
+        } catch {
+          ontology = undefined
+        }
+      }
+      const draft = runtime ? runtime.draft : this.readDraft(record.id)
+      return {
+        id: record.id,
+        name: record.name,
+        sourceLabel: record.sourceName,
+        createdAt: record.createdAt,
+        isActive: record.id === this.activeId,
+        ontologyVersion: ontology?.version ?? null,
+        counts: ontology ? countOntology(ontology) : null,
+        hasDraft: draft !== null,
+        ...(draft ? { draftCreatedAt: draft.createdAt } : {}),
+      }
+    })
+  }
+
+  async activate(id: string): Promise<PlatformRuntime> {
+    const record = this.record(id)
+    const runtime = await this.loadRuntime(record)
+    this.activeId = id
+    this.writeManifest()
+    return runtime
+  }
+
+  async createFromSqlite(input: CreateSqliteWorkspaceInput): Promise<PlatformRuntime> {
+    const name = input.name.trim().replace(/\s+/g, ' ')
+    if (name.length < 1 || name.length > 60) {
+      throw new WorkspaceError('INVALID_NAME', '工作区名称需要 1 到 60 个字符。')
+    }
+    if (this.records.some((record) => record.name.toLowerCase() === name.toLowerCase())) {
+      throw new WorkspaceError('DUPLICATE_NAME', `已有同名工作区「${name}」。`)
+    }
+    const fileName = basename(input.fileName.trim()).replace(/[\u0000-\u001f]/g, '')
+    if (!fileName) throw new WorkspaceError('INVALID_SQLITE', '缺少 SQLite 文件名。')
+    const bytes = Buffer.from(input.bytes)
+    if (bytes.length === 0) throw new WorkspaceError('INVALID_SQLITE', '上传的文件是空的。')
+    if (bytes.length > MAX_SQLITE_BYTES) {
+      throw new WorkspaceError('SOURCE_TOO_LARGE', `SQLite 文件最大允许 ${MAX_SQLITE_BYTES / 1024 / 1024} MB。`)
+    }
+    if (!isSqliteBytes(bytes)) {
+      throw new WorkspaceError('INVALID_SQLITE', '这个文件不是有效的 SQLite 数据库。')
+    }
+
+    const id = `ws-${randomUUID().replaceAll('-', '').slice(0, 10)}`
+    const record: WorkspaceRecord = { id, name, sourceName: fileName, createdAt: now() }
+    const directory = this.workspaceRoot(id)
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(this.sourceFile(id), bytes)
+
+    let runtime: PlatformRuntime | undefined
+    try {
+      runtime = await this.loadRuntime(record)
+      const snapshot = runtime.ctx.source.snapshot()
+      if (snapshot.tables.length === 0) {
+        throw new WorkspaceError('INVALID_SQLITE', '这个 SQLite 数据库里没有可读取的表。')
+      }
+      const { body, notes } = bootstrapOntology(snapshot)
+      runtime.draft = { createdAt: now(), notes, body }
+      this.saveDraft(id, runtime.draft)
+      this.records.push(record)
+      this.activeId = id
+      this.writeManifest()
+      return runtime
+    } catch (error) {
+      this.runtimes.delete(id)
+      if (runtime) await runtime.ctx.fiber.dispose()
+      rmSync(directory, { recursive: true, force: true })
+      throw error
+    }
+  }
+
+  async publishDraft(): Promise<PlatformRuntime> {
+    const runtime = this.current()
+    if (!runtime.draft) throw new WorkspaceError('NO_DRAFT', '当前工作区没有待发布的本体草稿。')
+    runtime.ctx.ontology.publish(runtime.draft.body, { reason: 'Onboarding review approved' })
+    runtime.draft = null
+    rmSync(this.draftFile(runtime.id), { force: true })
+    return runtime
+  }
+
+  async dispose(): Promise<void> {
+    for (const runtime of this.runtimes.values()) await runtime.ctx.fiber.dispose()
+    this.runtimes.clear()
+  }
+
+  private async loadRuntime(record: WorkspaceRecord): Promise<PlatformRuntime> {
+    const existing = this.runtimes.get(record.id)
+    if (existing) return existing
+    const source = this.sourceFile(record.id)
+    const workspace = this.workspaceDir(record.id)
+    mkdirSync(workspace, { recursive: true })
+    if (record.id === DEMO_ID && !existsSync(source)) seedCommerceDatabase(source)
+    if (!existsSync(source)) throw new Error(`Source missing for workspace ${record.name}.`)
+
+    const ctx = await bootDataAgentKernel({
+      workspaceDir: workspace,
+      databasePath: source,
+      cases: record.id === DEMO_ID ? commerceCases : [],
+      planner: this.options.planner,
+      now: () => now(),
+    })
+
+    if (record.id === DEMO_ID && !ctx.ontology.current) {
+      const snapshot = ctx.source.snapshot()
+      const { body, notes } = bootstrapOntology(snapshot, commerceHints)
+      ctx.ontology.publish(body, { reason: 'Initial platform onboarding' })
+      if (notes.length > 0) console.log(`Onboarding notes: ${notes.join(' ')}`)
+    }
+
+    const suggestions =
+      record.id === DEMO_ID
+        ? SUGGESTION_IDS.map((id) => commerceCases.find((testCase) => testCase.id === id)?.question).filter(
+            (question): question is string => Boolean(question),
+          )
+        : []
+    const runtime: PlatformRuntime = {
+      id: record.id,
+      name: record.name,
+      sourceLabel: record.sourceName,
+      ctx,
+      cases: record.id === DEMO_ID ? commerceCases : [],
+      planner: this.options.planner,
+      plannerInfo: this.options.plannerInfo,
+      suggestions,
+      ...(record.id === DEMO_ID && this.options.holdout ? { holdout: this.options.holdout } : {}),
+      recentAsks: [],
+      lastDevRun: null,
+      lastHoldoutRun: null,
+      draft: this.readDraft(record.id),
+    }
+    this.runtimes.set(record.id, runtime)
+    return runtime
+  }
+
+  private record(id: string): WorkspaceRecord {
+    const record = this.records.find((item) => item.id === id)
+    if (!record) throw new WorkspaceError('WORKSPACE_NOT_FOUND', '找不到这个工作区。')
+    return record
+  }
+
+  private workspaceRoot(id: string): string {
+    return join(this.workspacesDir, id)
+  }
+
+  private sourceFile(id: string): string {
+    return join(this.workspaceRoot(id), 'source.sqlite')
+  }
+
+  private workspaceDir(id: string): string {
+    return join(this.workspaceRoot(id), 'workspace')
+  }
+
+  private draftFile(id: string): string {
+    return join(this.workspaceRoot(id), 'drafts', 'onboarding.json')
+  }
+
+  private readDraft(id: string): OnboardingDraft | null {
+    const file = this.draftFile(id)
+    if (!existsSync(file)) return null
+    try {
+      const draft = JSON.parse(readFileSync(file, 'utf8')) as OnboardingDraft
+      if (typeof draft.createdAt !== 'string' || !draft.body) return null
+      return { createdAt: draft.createdAt, notes: Array.isArray(draft.notes) ? draft.notes : [], body: draft.body }
+    } catch {
+      return null
+    }
+  }
+
+  private saveDraft(id: string, draft: OnboardingDraft): void {
+    const file = this.draftFile(id)
+    mkdirSync(join(this.workspaceRoot(id), 'drafts'), { recursive: true })
+    writeFileSync(file, `${JSON.stringify(draft, null, 2)}\n`, 'utf8')
+  }
+
+  private loadManifest(): WorkspaceManifest | null {
+    if (!existsSync(this.manifestFile)) return null
+    const manifest = JSON.parse(readFileSync(this.manifestFile, 'utf8')) as WorkspaceManifest
+    if (manifest.version !== 1 || !Array.isArray(manifest.workspaces)) {
+      throw new Error('Unsupported workspace manifest.')
+    }
+    return manifest
+  }
+
+  private writeManifest(): void {
+    mkdirSync(this.dataDir, { recursive: true })
+    const manifest: WorkspaceManifest = {
+      version: 1,
+      activeId: this.activeId,
+      workspaces: this.records,
+    }
+    writeFileSync(this.manifestFile, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
+  }
+}

@@ -1,10 +1,11 @@
 import type { AskResult } from '../../src/domain/agent.ts'
 import type { CandidateRecord, EvalCase, EvalReport } from '../../src/domain/evolution.ts'
 import type { HoldoutRunRecord } from '../../src/domain/holdout.ts'
-import type { Ontology } from '../../src/domain/ontology.ts'
+import type { Ontology, OntologyBody } from '../../src/domain/ontology.ts'
+import type { OnboardingDraft, WorkspaceListing } from '../../src/platform/types.ts'
 
 export type { AskResult, CandidateRecord, EvalCase, EvalReport, Ontology }
-export type { HoldoutRunRecord }
+export type { HoldoutRunRecord, OnboardingDraft, OntologyBody, WorkspaceListing }
 
 export interface VersionMeta {
   version: string
@@ -44,7 +45,8 @@ export interface DevRun {
 }
 
 export interface PlatformState {
-  workspace: { name: string; sourceLabel: string }
+  workspace: { id: string; name: string; sourceLabel: string }
+  workspaces: WorkspaceListing[]
   planner: PlannerInfo
   ontology: OntologySummary | null
   versions: VersionRow[]
@@ -60,6 +62,7 @@ export interface PlatformState {
   }
   recentAsks: RecentAsk[]
   suggestions: string[]
+  onboarding: OnboardingDraft | null
 }
 
 export interface PlatformOntologyResponse {

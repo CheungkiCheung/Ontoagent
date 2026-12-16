@@ -61,6 +61,9 @@ try {
   await visit('overview', 'overview.png', '把问题变成可信的答案')
   report.steps.push('overview')
 
+  await visit('onboarding', 'onboarding.png', '连接自己的 SQLite')
+  report.steps.push('onboarding')
+
   await visit('ask', 'ask.png', '今天想了解什么？')
   if (!argument('skip-ask')) {
     await page.locator('textarea[aria-label="输入业务问题"]').fill('2024年各区域的订单金额')
