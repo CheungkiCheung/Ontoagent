@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { EvalCase, EvalReport } from '../domain/evolution.ts'
 import type { HoldoutRunRecord, LoadedHoldout } from '../domain/holdout.ts'
-import type { Ontology, OntologyBody } from '../domain/ontology.ts'
+import type { DraftPatch, DraftTarget, Ontology, OntologyBody } from '../domain/ontology.ts'
 import type { Planner } from '../domain/query.ts'
 
 export interface PlannerInfo {
@@ -84,5 +84,6 @@ export interface PlatformHost {
   createFromSqlite(input: CreateSqliteWorkspaceInput): Promise<PlatformRuntime>
   activate(id: string): Promise<PlatformRuntime>
   publishDraft(): Promise<PlatformRuntime>
+  updateDraft(target: DraftTarget, patch: DraftPatch): Promise<PlatformRuntime>
   deleteWorkspace(id: string): Promise<PlatformRuntime>
 }

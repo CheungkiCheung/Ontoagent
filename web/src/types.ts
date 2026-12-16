@@ -1,11 +1,19 @@
 import type { AskResult } from '../../src/domain/agent.ts'
 import type { CandidateRecord, EvalCase, EvalReport } from '../../src/domain/evolution.ts'
 import type { HoldoutRunRecord } from '../../src/domain/holdout.ts'
-import type { Ontology, OntologyBody } from '../../src/domain/ontology.ts'
+import type { Aggregation, DraftPatch, DraftTarget, Ontology, OntologyBody } from '../../src/domain/ontology.ts'
 import type { OnboardingDraft, WorkspaceListing } from '../../src/platform/types.ts'
 
 export type { AskResult, CandidateRecord, EvalCase, EvalReport, Ontology }
-export type { HoldoutRunRecord, OnboardingDraft, OntologyBody, WorkspaceListing }
+export type {
+  Aggregation,
+  DraftPatch,
+  DraftTarget,
+  HoldoutRunRecord,
+  OnboardingDraft,
+  OntologyBody,
+  WorkspaceListing,
+}
 
 export interface VersionMeta {
   version: string

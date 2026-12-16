@@ -4,9 +4,10 @@ import { extname, resolve, sep } from 'node:path'
 import type { OntologyMutation } from '../domain/evolution.ts'
 import type { HoldoutRunRecord } from '../domain/holdout.ts'
 import { HOLDOUT_SCORING_VERSION } from '../domain/holdout.ts'
-import { toOntologyBody, type Ontology } from '../domain/ontology.ts'
+import { toOntologyBody, type DraftPatch, type DraftTarget, type Ontology } from '../domain/ontology.ts'
 import { runEval } from '../engine/evaluate.ts'
 import { OntologyMutationError } from '../engine/mutations.ts'
+import { DraftEditError } from '../engine/draft.ts'
 import { evaluateHoldout } from '../engine/holdout.ts'
 import { FileWorkspace } from '../engine/workspace.ts'
 import { EvolutionError } from '../kernel/services.ts'
@@ -194,6 +195,60 @@ function parseMutation(body: Record<string, unknown>): OntologyMutation {
   throw new HttpError(400, 'INVALID_MUTATION', 'This change type is not supported by the workbench yet.')
 }
 
+function parseDraftTarget(body: Record<string, unknown>): DraftTarget {
+  const raw = body.target
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new HttpError(400, 'INVALID_TARGET', 'target must be an object.')
+  }
+  const target = raw as Record<string, unknown>
+  if (target.kind === 'entity') {
+    return { kind: 'entity', name: requireString(target, 'name', 100) }
+  }
+  if (target.kind === 'property') {
+    return {
+      kind: 'property',
+      entity: requireString(target, 'entity', 100),
+      property: requireString(target, 'property', 100),
+    }
+  }
+  if (target.kind === 'metric') {
+    return { kind: 'metric', name: requireString(target, 'name', 100) }
+  }
+  throw new HttpError(400, 'INVALID_TARGET', 'target.kind must be entity, property or metric.')
+}
+
+function parseDraftPatch(body: Record<string, unknown>): DraftPatch {
+  const raw = body.patch
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new HttpError(400, 'INVALID_PATCH', 'patch must be an object.')
+  }
+  const input = raw as Record<string, unknown>
+  const allowed = new Set(['label', 'description', 'synonyms', 'agg', 'property'])
+  for (const key of Object.keys(input)) {
+    if (!allowed.has(key)) throw new HttpError(400, 'INVALID_PATCH', `Unknown patch field: ${key}.`)
+  }
+  const patch: DraftPatch = {}
+  for (const field of ['label', 'description', 'property'] as const) {
+    if (input[field] !== undefined) {
+      if (typeof input[field] !== 'string') {
+        throw new HttpError(400, 'INVALID_PATCH', `${field} must be a string.`)
+      }
+      patch[field] = input[field] as string
+    }
+  }
+  if (input.synonyms !== undefined) {
+    if (!Array.isArray(input.synonyms) || !input.synonyms.every((item) => typeof item === 'string')) {
+      throw new HttpError(400, 'INVALID_PATCH', 'synonyms must be an array of strings.')
+    }
+    patch.synonyms = input.synonyms as string[]
+  }
+  if (input.agg !== undefined) {
+    if (typeof input.agg !== 'string') throw new HttpError(400, 'INVALID_PATCH', 'agg must be a string.')
+    patch.agg = input.agg as DraftPatch['agg']
+  }
+  return patch
+}
+
 function versionMetadata(ontology: Ontology) {
   return {
     version: ontology.version,
@@ -265,6 +320,10 @@ function errorResponse(res: ServerResponse, error: unknown): void {
     return
   }
   if (error instanceof OntologyMutationError) {
+    sendJson(res, 400, { error: { code: error.code, message: error.message } })
+    return
+  }
+  if (error instanceof DraftEditError) {
     sendJson(res, 400, { error: { code: error.code, message: error.message } })
     return
   }
@@ -550,6 +609,14 @@ export async function startPlatformServer(
       sendJson(res, 200, {
         workspace: { id: remaining.id, name: remaining.name, sourceLabel: remaining.sourceLabel },
       })
+      return
+    }
+    if (url.pathname === '/api/onboarding/draft' && method === 'POST') {
+      const body = await readJsonBody(req)
+      const target = parseDraftTarget(body)
+      const patch = parseDraftPatch(body)
+      const updated = await workspaces.updateDraft(target, patch)
+      sendJson(res, 200, { draft: updated.draft })
       return
     }
     if (url.pathname === '/api/onboarding/publish' && method === 'POST') {

@@ -3,6 +3,7 @@ import { api, errorMessage } from '../api.ts'
 import { InlineError, PageHeading, Pill, Spinner } from '../components.tsx'
 import { Icon } from '../icons.tsx'
 import type { PlatformState } from '../types.ts'
+import { DraftEditor } from './DraftEditor.tsx'
 
 const MAX_BYTES = 8 * 1024 * 1024
 
@@ -285,6 +286,8 @@ export function OnboardingPage({
             </div>
           </div>
 
+          <DraftEditor draft={draft} onRefresh={onRefresh} />
+
           <div className="onboarding-actions">
             <button
               type="button"
@@ -373,7 +376,8 @@ export function OnboardingPage({
             </li>
           </ol>
           <p className="card-copy">
-            这一版可以查看结构、关系、指标和证据；字段级编辑与口径修改还没有开放。
+            这一版可以查看结构、关系、指标和证据，也可以修改业务名、同义词、指标聚合和指标字段；
+            表列结构、where 过滤、scale 与关系仍未开放编辑。
           </p>
         </section>
       </div>

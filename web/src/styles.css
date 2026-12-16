@@ -3029,6 +3029,67 @@ pre {
   font-size: 10px;
 }
 
+.draft-editor {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.draft-editor > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.draft-editor > summary > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.draft-editor > summary small {
+  color: var(--muted-2);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.draft-editor-body {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.draft-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.draft-editor-description {
+  grid-column: 1 / -1;
+}
+
+.draft-editor-hint {
+  margin: 0;
+  color: var(--muted-2);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.draft-editor-body .field textarea {
+  width: 100%;
+  resize: vertical;
+}
+
 .draft-section-heading {
   margin-top: 16px !important;
 }

@@ -67,7 +67,7 @@ pnpm holdout:eval --file=/path/outside/repo/holdout.json --out=docs/measurements
 - 评测：运行开发集并逐题查看；配置一个不进入 Git 的私有 holdout 文件后，可以运行盲留出集并只看汇总。
 - 设置：数据源、当前 planner、模型和系统边界。
 
-最近 8 条提问、最近一次开发集结果和最近一次盲留出集汇总会按工作区原子写入 `platform-memory.json`，重启后恢复。最近一次运行之外的历史还没有页面。第一阶段的这一版还缺：草稿的字段级编辑和指标口径修改、每个上传工作区自己的开发题和盲留出集、账号权限。WAL 模式的 SQLite 会被明确拒绝，需要先 checkpoint 并关闭写入连接；上传上限是 8 MB。没有这些能力的地方在界面里明确标出。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
+最近 8 条提问、最近一次开发集结果和最近一次盲留出集汇总会按工作区原子写入 `platform-memory.json`，重启后恢复。最近一次运行之外的历史还没有页面。草稿审核已经可以修改实体/字段/指标的业务名、描述、同义词，以及指标的聚合方式和指标字段，修改会生成人工审核证据。仍然不支持修改表列结构、where 过滤、scale 或关系；每个上传工作区自己的开发题、盲留出集和账号权限也仍是下一阶段工作。WAL 模式的 SQLite 会被明确拒绝，需要先 checkpoint 并关闭写入连接；上传上限是 8 MB。没有这些能力的地方在界面里明确标出。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
 
 ![工作台概览](docs/screenshots/phase1/overview.png)
 
@@ -117,6 +117,7 @@ pnpm demo
 | [src/platform/memory.ts](src/platform/memory.ts) | 按工作区原子持久化最近提问与最近评测 |
 | [src/platform/workspaces.ts](src/platform/workspaces.ts) | 多工作区、SQLite 上传、草稿和发布 |
 | [web/src/pages/OnboardingPage.tsx](web/src/pages/OnboardingPage.tsx) | 数据源上传、草稿审核与工作区切换 |
+| [src/engine/draft.ts](src/engine/draft.ts) | 草稿业务名、同义词与指标口径编辑及校验 |
 | [web](web) | React 工作台界面 |
 | [docs/architecture.md](docs/architecture.md) | 内核边界、服务职责、数据形状和已知限制 |
 | [docs/product.md](docs/product.md) | 三个护城河的拆解、指标、路线和证伪条件 |

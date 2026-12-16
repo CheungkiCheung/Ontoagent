@@ -106,6 +106,19 @@ export interface Ontology extends OntologyBody {
   reason?: string
 }
 
+export type DraftTarget =
+  | { kind: 'entity'; name: string }
+  | { kind: 'property'; entity: string; property: string }
+  | { kind: 'metric'; name: string }
+
+export interface DraftPatch {
+  label?: string
+  description?: string
+  synonyms?: string[]
+  agg?: Aggregation
+  property?: string
+}
+
 export interface ResolvedField {
   ref: FieldRef
   entity: OntologyEntity

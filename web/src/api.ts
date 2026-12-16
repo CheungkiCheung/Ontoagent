@@ -2,8 +2,11 @@ import type {
   AskResult,
   CandidateRecord,
   DevRun,
+  DraftPatch,
+  DraftTarget,
   HoldoutRunRecord,
   MutationPayload,
+  OnboardingDraft,
   PlatformOntologyResponse,
   PlatformState,
   VersionRow,
@@ -92,6 +95,8 @@ export const api = {
       { workspaceId },
     ),
   publishOnboarding: () => post<{ ontology: OntologySummary }>('/api/onboarding/publish', {}),
+  editOnboardingDraft: (target: DraftTarget, patch: DraftPatch) =>
+    post<{ draft: OnboardingDraft }>('/api/onboarding/draft', { target, patch }),
 }
 
 export function errorMessage(error: unknown): string {

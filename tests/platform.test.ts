@@ -54,6 +54,9 @@ function hostFromKernel(
         return runtime
       },
       publishDraft: async () => runtime,
+      updateDraft: async () => {
+        throw new Error('draft editing is not configured in this test host')
+      },
       deleteWorkspace: async () => {
         throw new Error('workspace deletion is not configured in this test host')
       },

@@ -129,6 +129,60 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   assert.equal(draftState.body.workspaces.find((item: any) => item.id === inventoryId).hasDraft, true)
   assert.equal(draftState.body.workspaces.find((item: any) => item.id === demoId).isActive, false)
 
+  const edited = await postJson(api, '/api/onboarding/draft', {
+    target: { kind: 'metric', name: 'stock_moves_quantity_sum' },
+    patch: {
+      label: '库存数量合计',
+      description: '人工确认的库存数量口径',
+      synonyms: ['库存量', 'quantity sum'],
+    },
+  })
+  assert.equal(edited.status, 200)
+  assert.equal(edited.body.draft.body.metrics.stock_moves_quantity_sum.label, '库存数量合计')
+  assert.deepEqual(edited.body.draft.body.metrics.stock_moves_quantity_sum.synonyms, ['库存量', 'quantity sum'])
+  assert.ok(
+    edited.body.draft.body.metrics.stock_moves_quantity_sum.evidence.some(
+      (item: any) => item.source === 'onboarding-review',
+    ),
+  )
+  const definitionEdited = await postJson(api, '/api/onboarding/draft', {
+    target: { kind: 'metric', name: 'products_count' },
+    patch: { agg: 'sum', property: 'id' },
+  })
+  assert.equal(definitionEdited.status, 200)
+  assert.equal(definitionEdited.body.draft.body.metrics.products_count.agg, 'sum')
+  assert.equal(definitionEdited.body.draft.body.metrics.products_count.property, 'id')
+  const entityEdited = await postJson(api, '/api/onboarding/draft', {
+    target: { kind: 'entity', name: 'products' },
+    patch: { label: '产品', synonyms: ['货品'] },
+  })
+  assert.equal(entityEdited.status, 200)
+  assert.equal(entityEdited.body.draft.body.entities.products.label, '产品')
+  const propertyEdited = await postJson(api, '/api/onboarding/draft', {
+    target: { kind: 'property', entity: 'products', property: 'name' },
+    patch: { label: '产品名称', synonyms: ['商品名'] },
+  })
+  assert.equal(propertyEdited.status, 200)
+  assert.equal(propertyEdited.body.draft.body.entities.products.properties.name.label, '产品名称')
+  const invalidLabel = await postJson(api, '/api/onboarding/draft', {
+    target: { kind: 'entity', name: 'products' },
+    patch: { label: '   ' },
+  })
+  assert.equal(invalidLabel.status, 400)
+  assert.equal(invalidLabel.body.error.code, 'INVALID_PATCH')
+  const invalidMetric = await postJson(api, '/api/onboarding/draft', {
+    target: { kind: 'metric', name: 'stock_moves_count' },
+    patch: { agg: 'sum' },
+  })
+  assert.equal(invalidMetric.status, 400)
+  assert.equal(invalidMetric.body.error.code, 'INVALID_METRIC')
+  const unknownTarget = await postJson(api, '/api/onboarding/draft', {
+    target: { kind: 'metric', name: 'does_not_exist' },
+    patch: { label: 'x' },
+  })
+  assert.equal(unknownTarget.status, 400)
+  assert.equal(unknownTarget.body.error.code, 'UNKNOWN_TARGET')
+
   const duplicate = await postJson(api, '/api/workspaces', {
     name: 'Inventory QA',
     fileName: 'inventory.sqlite',
@@ -146,6 +200,7 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   try {
     assert.equal(draftReader.current().id, inventoryId)
     assert.ok(draftReader.current().draft)
+    assert.equal(draftReader.current().draft?.body.metrics.stock_moves_quantity_sum?.label, '库存数量合计')
     assert.equal(draftReader.current().ctx.ontology.current, undefined)
   } finally {
     await draftReader.dispose()
@@ -162,6 +217,15 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   assert.equal(publishedState.body.workspaces.find((item: any) => item.id === inventoryId).hasDraft, false)
   assert.equal(publishedState.body.dev.cases.length, 0)
   assert.ok(publishedState.body.suggestions.length > 0)
+  const publishedOntology = await getJson(api, '/api/ontology')
+  assert.equal(publishedOntology.body.ontology.metrics.stock_moves_quantity_sum.label, '库存数量合计')
+  assert.equal(publishedOntology.body.ontology.entities.products.label, '产品')
+  assert.equal(publishedOntology.body.ontology.entities.products.properties.name.label, '产品名称')
+  assert.ok(
+    publishedOntology.body.ontology.metrics.stock_moves_quantity_sum.evidence.some(
+      (item: any) => item.source === 'onboarding-review',
+    ),
+  )
   const noCasesEval = await postJson(api, '/api/evals/dev/run', {})
   assert.equal(noCasesEval.status, 409)
   assert.equal(noCasesEval.body.error.code, 'NO_DEV_CASES')

@@ -151,7 +151,7 @@ proposed ──> passed ──> promoted
 
 [src/platform/workspaces.ts](../src/platform/workspaces.ts) 管理多个本地工作区：每个工作区有独立的 SQLite、workspace 目录和一个从 `bootDataAgentKernel()` 启动的 Cordis Context。`workspaces.json` 保存 activeId。`src/platform/server.ts` 的每个请求从 Host 取当前 runtime，不在领域层之外复制服务逻辑：`/api/ask` 调 `ctx.agent.ask()`，`/api/evolution/*` 调 `ctx.evolution`，`/api/ontology` 读取不可变版本。
 
-数据源页通过 `POST /api/workspaces` 上传 SQLite（JSON 里的 base64，最大 8 MB）。服务检查文件头和大小，拒绝 WAL 模式文件（主文件可能缺未写回的更改），写入该工作区的 `source.sqlite`，读取快照并生成 `drafts/onboarding.json`；这时 `ontology` 仍为空，问答拿不到草稿。审核页可以展开实体看字段、类型、角色和证据，也列出关系与指标证据。用户在数据源页调用 `POST /api/onboarding/publish`，才把草稿交给 `OntologyService.publish()` 成为 v1。`POST /api/workspaces/activate` 切换 activeId。`POST /api/workspaces/delete` 可在确认后删除非 demo 工作区及其本机目录；Commerce demo 受保护。`bootstrapOntology()` 在没有提示时只按结构推断，因此这个流程得到的是待确认草稿，不是经过业务复核的完整业务本体。
+数据源页通过 `POST /api/workspaces` 上传 SQLite（JSON 里的 base64，最大 8 MB）。服务检查文件头和大小，拒绝 WAL 模式文件（主文件可能缺未写回的更改），写入该工作区的 `source.sqlite`，读取快照并生成 `drafts/onboarding.json`；这时 `ontology` 仍为空，问答拿不到草稿。审核页可以展开实体看字段、类型、角色和证据，也列出关系与指标证据。`POST /api/onboarding/draft` 允许在发布前修改实体/字段/指标的业务名、描述、同义词，以及指标的聚合方式和指标字段；每次修改都会给条目追加一条 `feedback` 证据，并用 `compileQuery()` 验证指标口径。表列结构、where 过滤、scale 和关系仍未开放编辑。用户在数据源页调用 `POST /api/onboarding/publish`，才把草稿交给 `OntologyService.publish()` 成为 v1。`POST /api/workspaces/activate` 切换 activeId。`POST /api/workspaces/delete` 可在确认后删除非 demo 工作区及其本机目录；Commerce demo 受保护。`bootstrapOntology()` 在没有提示时只按结构推断，因此这个流程得到的是待确认草稿，不是经过业务复核的完整业务本体。
 
 React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node 服务托管。界面用 hash 路由分为概览、数据源、提问、本体、改进、评测和设置。浏览器只和 `/api/*` 通信，模型密钥留在服务器进程。第一次打开时，平台根据本地 workspace 的当前状态显示上手进度，不伪造“已完成”的入口。`pnpm ui:smoke` 用无头 Chrome 访问七个页面并发起一次真实提问，截图存到 `.ontoagent/screenshots`。
 
@@ -188,7 +188,7 @@ React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node �
 - 只支持同义词变更。指标定义变更、关系基数变更、新增指标需要各自的验证规则。
 - 候选评测每次跑全量金问题，没有缓存、并行或分层。当前 11 条只作为开发集和门禁；盲留出集另存，不用于候选门禁。规模扩大前要拆快速回归集、留出集和客户私有集。
 - 模型实测里 `temperature: 0` 仍出现单次漏日期过滤的波动。现在只有小样本串行观察，没有交错或足够重复。
-- 本地工作台只服务一个 `127.0.0.1` 进程；没有登录或账号权限。变更接口有本地同源 JSON 校验，但没有用户认证。最近提问、最近一次开发集和盲留出结果会持久化，但完整评测历史还没有界面。数据源页只支持上传单个不超过 8 MB 的 SQLite 并生成自动草稿；草稿不支持字段级编辑或指标口径修改，没有重命名或跨源合并。
+- 本地工作台只服务一个 `127.0.0.1` 进程；没有登录或账号权限。变更接口有本地同源 JSON 校验，但没有用户认证。最近提问、最近一次开发集和盲留出结果会持久化，但完整评测历史还没有界面。数据源页只支持上传单个不超过 8 MB 的 SQLite 并生成自动草稿；草稿可改业务名、同义词、指标聚合和指标字段，但不能改表列结构、where 过滤、scale 或关系；没有重命名或跨源合并。
 - `ctx.isolate()` 尚未用于候选影子服务。目前先评测候选本体身体，纯函数使其不污染当前服务。
 - 没有鉴权、多租户隔离、审批工作流、连接器密钥管理、部署和可观测性。
 - Node 内置 `node:sqlite` 仍标记为 experimental。它适合当前验证，进入生产前要评估替代驱动。

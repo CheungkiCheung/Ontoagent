@@ -9,8 +9,10 @@ import {
 } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { LoadedHoldout } from '../domain/holdout.ts'
+import type { DraftPatch, DraftTarget } from '../domain/ontology.ts'
 import type { Planner } from '../domain/query.ts'
 import { bootstrapOntology } from '../engine/bootstrap.ts'
+import { applyDraftPatch } from '../engine/draft.ts'
 import { FileWorkspace } from '../engine/workspace.ts'
 import { commerceCases, commerceHints, seedCommerceDatabase } from '../examples/commerce.ts'
 import { bootDataAgentKernel } from '../kernel/index.ts'
@@ -277,6 +279,15 @@ export class WorkspaceManager implements PlatformHost {
     runtime.ctx.ontology.publish(runtime.draft.body, { reason: 'Onboarding review approved' })
     runtime.draft = null
     rmSync(this.draftFile(runtime.id), { force: true })
+    return runtime
+  }
+
+  async updateDraft(target: DraftTarget, patch: DraftPatch): Promise<PlatformRuntime> {
+    const runtime = this.current()
+    if (!runtime.draft) throw new WorkspaceError('NO_DRAFT', '当前工作区没有待发布的本体草稿。')
+    const body = applyDraftPatch(runtime.draft.body, target, patch, now())
+    runtime.draft = { ...runtime.draft, body }
+    this.saveDraft(runtime.id, runtime.draft)
     return runtime
   }
 
