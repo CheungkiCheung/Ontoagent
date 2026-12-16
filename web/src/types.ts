@@ -1,10 +1,10 @@
 import type { AskResult } from '../../src/domain/agent.ts'
-import type { CandidateRecord, EvalCase, EvalReport } from '../../src/domain/evolution.ts'
+import type { CandidateRecord, EvalCase, EvalReport, MetricDefinitionValue } from '../../src/domain/evolution.ts'
 import type { HoldoutRunRecord } from '../../src/domain/holdout.ts'
-import type { Aggregation, DraftPatch, DraftTarget, Ontology, OntologyBody } from '../../src/domain/ontology.ts'
+import type { Aggregation, DraftPatch, DraftTarget, MetricPredicate, Ontology, OntologyBody } from '../../src/domain/ontology.ts'
 import type { FailureStatus, FailureSuggestion, FailureView, OnboardingDraft, WorkspaceListing } from '../../src/platform/types.ts'
 
-export type { AskResult, CandidateRecord, EvalCase, EvalReport, Ontology }
+export type { AskResult, CandidateRecord, EvalCase, EvalReport, MetricDefinitionValue, Ontology }
 export type {
   Aggregation,
   DraftPatch,
@@ -13,6 +13,7 @@ export type {
   FailureStatus,
   FailureSuggestion,
   FailureView,
+  MetricPredicate,
   OnboardingDraft,
   OntologyBody,
   WorkspaceListing,
@@ -91,3 +92,4 @@ export interface AskSeed {
 export type MutationPayload =
   | { type: 'add-metric-synonym'; metric: string; synonym: string }
   | { type: 'add-property-synonym'; entity: string; property: string; synonym: string }
+  | { type: 'set-metric-definition'; metric: string; definition: MetricDefinitionValue }

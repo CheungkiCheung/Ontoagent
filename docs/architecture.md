@@ -105,7 +105,7 @@ DeepSeek 的严格模式会在解析后检查指标名、标签或已列同义�
 
 ## 自进化
 
-变更类型 [OntologyMutation](../src/domain/evolution.ts) 是一个可判别联合。当前只有 `add-metric-synonym` 和 `add-property-synonym`。变更通过 `applyMutation` 应用在克隆的本体身体上，原对象不动。对同一同义词重复应用是空操作。
+变更类型 [OntologyMutation](../src/domain/evolution.ts) 是一个可判别联合。当前有 `add-metric-synonym`、`add-property-synonym` 和 `set-metric-definition`。指标定义变更会替换聚合方式、字段、where 过滤、scale 和 unit，`applyMutation` 在克隆的本体身体上应用后立刻用 `compileQuery()` 验证，非法字段、缺失指标字段或非数值聚合会直接被拒绝。对同义词重复应用是空操作。
 
 `EvolutionService` 的状态流是：
 
@@ -188,7 +188,7 @@ React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node �
 - 只有 SQLite。下一连接器应生成同一个 `SourceSnapshot`，编译路径不随数据库品牌分叉。
 - 默认内核使用词法 planner；DeepSeek planner 要在 boot 时注入。严格 grounding 只检查指标词项，维度和过滤词项未覆盖；thinking 模式和多轮还没有实测。
 - 只支持显式年份和月份的时间过滤，没有同比、环比、时间粒度分组和多轮上下文。
-- 只支持同义词变更。指标定义变更、关系基数变更、新增指标需要各自的验证规则。
+- 支持同义词和 `set-metric-definition`（聚合、字段、where、scale、unit）；还没有新增/删除指标、实体连接或关系基数变更。每种新增变更仍需自己的验证和门禁测试。
 - 候选评测每次跑全量金问题，没有缓存、并行或分层。当前 11 条只作为开发集和门禁；盲留出集另存，不用于候选门禁。规模扩大前要拆快速回归集、留出集和客户私有集。
 - 模型实测里 `temperature: 0` 仍出现单次漏日期过滤的波动。现在只有小样本串行观察，没有交错或足够重复。
 - 本地工作台只服务一个 `127.0.0.1` 进程；没有登录或账号权限。变更接口有本地同源 JSON 校验，但没有用户认证。最近提问、最近一次开发集和盲留出结果会持久化，但完整评测历史还没有界面。数据源页只支持上传单个不超过 8 MB 的 SQLite 并生成自动草稿；草稿可改业务名、同义词、指标聚合和指标字段，但不能改表列结构、where 过滤、scale 或关系；没有重命名或跨源合并。

@@ -2365,6 +2365,29 @@ pre {
   color: #d5e4d7;
 }
 
+.definition-form-card {
+  margin-bottom: 22px;
+}
+
+.definition-form-card .field textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  outline: none;
+  background: #fffdf9;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.definition-form-card .field textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(42, 101, 92, 0.12);
+}
+
 .improve-form-card {
   margin-bottom: 22px;
 }

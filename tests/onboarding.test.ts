@@ -430,6 +430,33 @@ test('an uploaded SQLite source becomes a reviewable draft and only publishes af
   assert.equal(stockEval.body.candidate.before.passed, 3)
   assert.equal(stockEval.body.candidate.after.passed, 4)
 
+  const definitionCandidate = await postJson(api, '/api/evolution/propose', {
+    mutation: {
+      type: 'set-metric-definition',
+      metric: 'stock_moves_quantity_sum',
+      definition: { agg: 'max', property: 'quantity' },
+    },
+    reason: 'test: a metric-definition change must still pass the gate',
+    evidence: ['test:definition-change'],
+  })
+  assert.equal(definitionCandidate.status, 200)
+  assert.equal(definitionCandidate.body.candidate.mutation.definition.agg, 'max')
+  const definitionEval = await postJson(api, '/api/evolution/evaluate', {
+    candidateId: definitionCandidate.body.candidate.id,
+  })
+  assert.equal(definitionEval.status, 200)
+  assert.equal(definitionEval.body.candidate.state, 'rejected')
+  assert.ok(definitionEval.body.candidate.regressions.includes(firstCase.body.cases[0].id))
+  const invalidDefinition = await postJson(api, '/api/evolution/propose', {
+    mutation: {
+      type: 'set-metric-definition',
+      metric: 'stock_moves_quantity_sum',
+      definition: { agg: 'sum', property: 'not_a_field' },
+    },
+  })
+  assert.equal(invalidDefinition.status, 400)
+  assert.equal(invalidDefinition.body.error.code, 'INVALID_MUTATION')
+
   const switched = await postJson(api, '/api/workspaces/activate', { workspaceId: demoId })
   assert.equal(switched.status, 200)
   const demoState = await getJson(api, '/api/state')

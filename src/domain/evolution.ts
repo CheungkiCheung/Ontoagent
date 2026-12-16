@@ -1,12 +1,21 @@
-import type { JsonScalar } from './ontology.ts'
+import type { Aggregation, JsonScalar, MetricPredicate } from './ontology.ts'
 
 /**
- * A typed change proposal. Only synonym changes are live in this slice. New
- * mutation kinds must carry their own validation and evaluation gate.
+ * A typed change proposal. Every mutation kind must carry its own validation
+ * and evaluation gate; planners never write SQL directly.
  */
+export interface MetricDefinitionValue {
+  agg: Aggregation
+  property?: string
+  where?: MetricPredicate[]
+  scale?: number
+  unit?: string
+}
+
 export type OntologyMutation =
   | { type: 'add-metric-synonym'; metric: string; synonym: string }
   | { type: 'add-property-synonym'; entity: string; property: string; synonym: string }
+  | { type: 'set-metric-definition'; metric: string; definition: MetricDefinitionValue }
 
 export interface EvalCase {
   id: string

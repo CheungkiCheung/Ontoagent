@@ -1,10 +1,18 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
-import type { OntologyMutation } from '../domain/evolution.ts'
+import type { MetricDefinitionValue, OntologyMutation } from '../domain/evolution.ts'
 import type { HoldoutRunRecord } from '../domain/holdout.ts'
 import { HOLDOUT_SCORING_VERSION } from '../domain/holdout.ts'
-import { toOntologyBody, type DraftPatch, type DraftTarget, type Ontology } from '../domain/ontology.ts'
+import {
+  toOntologyBody,
+  type Aggregation,
+  type DraftPatch,
+  type DraftTarget,
+  type JsonScalar,
+  type MetricPredicate,
+  type Ontology,
+} from '../domain/ontology.ts'
 import { runEval } from '../engine/evaluate.ts'
 import { OntologyMutationError } from '../engine/mutations.ts'
 import { DraftEditError } from '../engine/draft.ts'
@@ -163,12 +171,91 @@ function optionalStringArray(body: Record<string, unknown>, field: string): stri
   return value.map((item) => (item as string).slice(0, 1000))
 }
 
+function parseMetricDefinition(value: unknown): MetricDefinitionValue {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new HttpError(400, 'INVALID_MUTATION', 'mutation.definition must be an object.')
+  }
+  const input = value as Record<string, unknown>
+  const allowed = new Set(['agg', 'property', 'where', 'scale', 'unit'])
+  for (const key of Object.keys(input)) {
+    if (!allowed.has(key)) {
+      throw new HttpError(400, 'INVALID_MUTATION', `Unknown metric definition field: ${key}.`)
+    }
+  }
+  const aggregations = new Set(['sum', 'count', 'count-distinct', 'avg', 'max', 'min'])
+  if (typeof input.agg !== 'string' || !aggregations.has(input.agg)) {
+    throw new HttpError(400, 'INVALID_MUTATION', 'mutation.definition.agg is not supported.')
+  }
+  const definition: MetricDefinitionValue = { agg: input.agg as Aggregation }
+  if (input.property !== undefined) {
+    if (typeof input.property !== 'string' || input.property.length > 100) {
+      throw new HttpError(400, 'INVALID_MUTATION', 'mutation.definition.property must be a short string.')
+    }
+    if (input.property.trim()) definition.property = input.property.trim()
+  }
+  if (input.where !== undefined) {
+    if (!Array.isArray(input.where)) {
+      throw new HttpError(400, 'INVALID_MUTATION', 'mutation.definition.where must be an array.')
+    }
+    const isScalar = (item: unknown): item is JsonScalar =>
+      typeof item === 'string' ||
+      typeof item === 'number' ||
+      typeof item === 'boolean' ||
+      item === null
+    const filters: MetricPredicate[] = input.where.map((item) => {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+        throw new HttpError(400, 'INVALID_MUTATION', 'Each where filter must be an object.')
+      }
+      const filter = item as Record<string, unknown>
+      if (typeof filter.field !== 'string' || !filter.field.includes('.')) {
+        throw new HttpError(400, 'INVALID_MUTATION', 'Each where filter needs a field ref.')
+      }
+      if (filter.op !== 'eq' && filter.op !== 'in') {
+        throw new HttpError(400, 'INVALID_MUTATION', 'Metric where op must be eq or in.')
+      }
+      if (filter.op === 'in') {
+        if (!Array.isArray(filter.value) || !filter.value.every(isScalar)) {
+          throw new HttpError(400, 'INVALID_MUTATION', 'An in filter needs an array of scalar values.')
+        }
+      } else if (!isScalar(filter.value)) {
+        throw new HttpError(400, 'INVALID_MUTATION', 'An eq filter needs one scalar value.')
+      }
+      return {
+        field: filter.field as MetricPredicate['field'],
+        op: filter.op,
+        value: filter.value as MetricPredicate['value'],
+      }
+    })
+    definition.where = filters
+  }
+  if (input.scale !== undefined) {
+    if (typeof input.scale !== 'number' || !Number.isFinite(input.scale)) {
+      throw new HttpError(400, 'INVALID_MUTATION', 'mutation.definition.scale must be a finite number.')
+    }
+    definition.scale = input.scale
+  }
+  if (input.unit !== undefined) {
+    if (typeof input.unit !== 'string' || input.unit.length > 40) {
+      throw new HttpError(400, 'INVALID_MUTATION', 'mutation.definition.unit must be short text.')
+    }
+    if (input.unit.trim()) definition.unit = input.unit.trim()
+  }
+  return definition
+}
+
 function parseMutation(body: Record<string, unknown>): OntologyMutation {
   const raw = body.mutation
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new HttpError(400, 'INVALID_MUTATION', 'mutation must be an object.')
   }
   const mutation = raw as Record<string, unknown>
+  if (mutation.type === 'set-metric-definition') {
+    return {
+      type: 'set-metric-definition',
+      metric: requireString(mutation, 'metric', 100),
+      definition: parseMetricDefinition(mutation.definition),
+    }
+  }
   const synonym = mutation.synonym
   if (typeof synonym !== 'string' || synonym.trim().length === 0) {
     throw new HttpError(400, 'INVALID_MUTATION', 'mutation.synonym must be a non-empty string.')

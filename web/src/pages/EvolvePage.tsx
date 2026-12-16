@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, errorMessage } from '../api.ts'
-import type { AskResult, CandidateRecord, FailureView, MutationPayload, Ontology, PlatformState } from '../types.ts'
+import type {
+  Aggregation,
+  AskResult,
+  CandidateRecord,
+  FailureView,
+  MetricPredicate,
+  MutationPayload,
+  Ontology,
+  PlatformState,
+} from '../types.ts'
 import { PageHeading, Pill, InlineError, Spinner } from '../components.tsx'
 import { Icon } from '../icons.tsx'
 import { classNames, formatDate, formatValue } from '../format.ts'
@@ -94,10 +103,20 @@ function mutationText(mutation: CandidateRecord['mutation'], ontology: Ontology 
       ? `给指标「${label}」增加同义词「${mutation.synonym}」`
       : `给指标 ${mutation.metric} 增加同义词「${mutation.synonym}」`
   }
-  const label = ontology?.entities[mutation.entity]?.properties[mutation.property]?.label
-  return label
-    ? `给字段「${label}」增加同义词「${mutation.synonym}」`
-    : `给字段 ${mutation.entity}.${mutation.property} 增加同义词「${mutation.synonym}」`
+  if (mutation.type === 'add-property-synonym') {
+    const label = ontology?.entities[mutation.entity]?.properties[mutation.property]?.label
+    return label
+      ? `给字段「${label}」增加同义词「${mutation.synonym}」`
+      : `给字段 ${mutation.entity}.${mutation.property} 增加同义词「${mutation.synonym}」`
+  }
+  const metric = ontology?.metrics[mutation.metric]
+  const definition = mutation.definition
+  const parts = [`聚合 ${definition.agg}`]
+  if (definition.property) parts.push(`字段 ${definition.property}`)
+  if (definition.where?.length) parts.push(`${definition.where.length} 条过滤`)
+  if (definition.scale !== undefined) parts.push(`scale ${definition.scale}`)
+  if (definition.unit) parts.push(`单位 ${definition.unit}`)
+  return `修改指标「${metric?.label ?? mutation.metric}」口径：${parts.join('、')}`
 }
 
 function GateBlock({ candidate }: { candidate: CandidateRecord }) {
@@ -291,6 +310,15 @@ export function EvolvePage({
   const [failureBusy, setFailureBusy] = useState<string | null>(null)
   const [failureError, setFailureError] = useState<string | null>(null)
   const [preview, setPreview] = useState<{ failureId: string; result: AskResult } | null>(null)
+  const [definitionMetric, setDefinitionMetric] = useState('')
+  const [definitionAgg, setDefinitionAgg] = useState<Aggregation>('sum')
+  const [definitionProperty, setDefinitionProperty] = useState('')
+  const [definitionWhere, setDefinitionWhere] = useState('[]')
+  const [definitionScale, setDefinitionScale] = useState('')
+  const [definitionUnit, setDefinitionUnit] = useState('')
+  const [definitionReason, setDefinitionReason] = useState('')
+  const [definitionBusy, setDefinitionBusy] = useState(false)
+  const [definitionError, setDefinitionError] = useState<string | null>(null)
 
   useEffect(() => {
     if (target || !ontology) return
@@ -302,6 +330,10 @@ export function EvolvePage({
   const candidates = state.candidates
     .slice()
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const selectedDefinitionMetric = definitionMetric ? ontology?.metrics[definitionMetric] : undefined
+  const selectedDefinitionEntity = selectedDefinitionMetric
+    ? ontology?.entities[selectedDefinitionMetric.entity]
+    : undefined
 
   const runCandidateAction = async (
     candidateId: string,
@@ -404,6 +436,87 @@ export function EvolvePage({
       if (proposedId) await onRefresh()
     } finally {
       setFormBusy(false)
+    }
+  }
+
+  const chooseDefinitionMetric = (name: string) => {
+    setDefinitionMetric(name)
+    setDefinitionError(null)
+    const metric = ontology?.metrics[name]
+    if (!metric) return
+    setDefinitionAgg(metric.agg)
+    setDefinitionProperty(metric.property ?? '')
+    setDefinitionWhere(JSON.stringify(metric.where ?? [], null, 2))
+    setDefinitionScale(metric.scale === undefined ? '' : String(metric.scale))
+    setDefinitionUnit(metric.unit ?? '')
+  }
+
+  const submitDefinition = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setDefinitionError(null)
+    setNotice(null)
+    if (!definitionMetric) {
+      setDefinitionError('请选择要修改口径的指标。')
+      return
+    }
+    let where: MetricPredicate[] = []
+    if (definitionWhere.trim()) {
+      try {
+        where = JSON.parse(definitionWhere) as MetricPredicate[]
+      } catch {
+        setDefinitionError('where 过滤不是有效的 JSON。')
+        return
+      }
+      if (!Array.isArray(where)) {
+        setDefinitionError('where 过滤必须是 JSON 数组。')
+        return
+      }
+    } else {
+      where = []
+    }
+    let scale: number | undefined
+    if (definitionScale.trim()) {
+      scale = Number(definitionScale)
+      if (!Number.isFinite(scale)) {
+        setDefinitionError('scale 必须是有效数字。')
+        return
+      }
+    }
+    const mutation: MutationPayload = {
+      type: 'set-metric-definition',
+      metric: definitionMetric,
+      definition: {
+        agg: definitionAgg,
+        ...(definitionProperty ? { property: definitionProperty } : {}),
+        ...(where.length > 0 ? { where } : {}),
+        ...(scale !== undefined ? { scale } : {}),
+        ...(definitionUnit.trim() ? { unit: definitionUnit.trim() } : {}),
+      },
+    }
+    setDefinitionBusy(true)
+    let proposedId: string | null = null
+    try {
+      const proposed = await api.propose({
+        mutation,
+        reason: definitionReason.trim() || '在改进中心修改的指标口径',
+        evidence: [],
+      })
+      proposedId = proposed.candidate.id
+      await onRefresh()
+      setNotice('口径候选已创建，正在用开发集做前后评测…')
+      const evaluated = await api.evaluate(proposedId)
+      await onRefresh()
+      setNotice(
+        evaluated.candidate.state === 'passed'
+          ? '口径候选通过开发集门禁。现在可以发布为新的本体版本。'
+          : '口径候选已评测，但没有通过门禁。',
+      )
+      setDefinitionReason('')
+    } catch (cause) {
+      setDefinitionError(errorMessage(cause))
+      if (proposedId) await onRefresh()
+    } finally {
+      setDefinitionBusy(false)
     }
   }
 
@@ -626,6 +739,136 @@ export function EvolvePage({
             })}
           </ul>
         )}
+      </section>
+
+      <section className="card definition-form-card">
+        <div className="card-head">
+          <div>
+            <p className="section-label">指标口径变更</p>
+            <h2>改聚合、字段或过滤，也必须过门禁</h2>
+          </div>
+          <Pill tone="amber">高风险</Pill>
+        </div>
+        <p className="card-copy">
+          修改的是类型化定义，不是 SQL。candidate 仍会在开发集上做前后评测，盲留出集不参与；发布后可以回滚。
+        </p>
+        <form className="improve-form" onSubmit={(event) => void submitDefinition(event)}>
+          <div className="field field-grow">
+            <label htmlFor="definition-metric">改哪个指标？</label>
+            <select
+              id="definition-metric"
+              value={definitionMetric}
+              onChange={(event) => chooseDefinitionMetric(event.target.value)}
+              disabled={definitionBusy || !ontology}
+            >
+              <option value="">选择指标</option>
+              {ontology
+                ? Object.values(ontology.metrics).map((metric) => (
+                    <option key={metric.name} value={metric.name}>
+                      {metric.label} · {metric.name}
+                    </option>
+                  ))
+                : null}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="definition-reason">为什么改？</label>
+            <input
+              id="definition-reason"
+              value={definitionReason}
+              onChange={(event) => setDefinitionReason(event.target.value)}
+              placeholder="例如：平均库存量而不是合计"
+              disabled={definitionBusy}
+            />
+          </div>
+          {selectedDefinitionMetric ? (
+            <>
+              <div className="field">
+                <label htmlFor="definition-agg">聚合方式</label>
+                <select
+                  id="definition-agg"
+                  value={definitionAgg}
+                  onChange={(event) => {
+                    const next = event.target.value as Aggregation
+                    setDefinitionAgg(next)
+                    if (next === 'count') setDefinitionProperty('')
+                  }}
+                  disabled={definitionBusy}
+                >
+                  {['sum', 'count', 'count-distinct', 'avg', 'max', 'min'].map((value) => (
+                    <option key={value} value={value}>{value}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="definition-property">指标字段</label>
+                <select
+                  id="definition-property"
+                  value={definitionProperty}
+                  onChange={(event) => setDefinitionProperty(event.target.value)}
+                  disabled={definitionBusy || definitionAgg === 'count'}
+                >
+                  <option value="">不使用字段（仅计数）</option>
+                  {selectedDefinitionEntity
+                    ? Object.values(selectedDefinitionEntity.properties).map((property) => (
+                        <option key={property.name} value={property.name}>
+                          {property.label} · {property.name} ({property.type})
+                        </option>
+                      ))
+                    : null}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="definition-unit">单位</label>
+                <input
+                  id="definition-unit"
+                  value={definitionUnit}
+                  onChange={(event) => setDefinitionUnit(event.target.value)}
+                  placeholder="例如：件、次、元"
+                  disabled={definitionBusy}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="definition-scale">scale</label>
+                <input
+                  id="definition-scale"
+                  value={definitionScale}
+                  onChange={(event) => setDefinitionScale(event.target.value)}
+                  placeholder="例如 0.01"
+                  inputMode="decimal"
+                  disabled={definitionBusy}
+                />
+              </div>
+              <div className="field field-full">
+                <label htmlFor="definition-where">where 过滤（JSON 数组；留空表示没有）</label>
+                <textarea
+                  id="definition-where"
+                  value={definitionWhere}
+                  onChange={(event) => setDefinitionWhere(event.target.value)}
+                  rows={2}
+                  disabled={definitionBusy}
+                />
+                <p className="eval-set-hint">
+                  只接受 eq / in 的结构化过滤。当前口径：{JSON.stringify(selectedDefinitionMetric.where ?? [])}
+                </p>
+              </div>
+            </>
+          ) : null}
+          <div className="improve-actions">
+            <button
+              type="submit"
+              className="btn btn-secondary"
+              disabled={definitionBusy || !ontology}
+            >
+              {definitionBusy ? <Spinner label="正在评测" /> : '提议口径候选并评测'}
+              {!definitionBusy ? <Icon name="arrowRight" size={16} /> : null}
+            </button>
+            <p>
+              会用 <strong>{state.dev.cases.length} 条开发题</strong>做变更前后对比，不会使用盲留出集。
+            </p>
+          </div>
+          {definitionError ? <div className="field-error field-full">{definitionError}</div> : null}
+        </form>
       </section>
 
       <section className="card improve-form-card">
