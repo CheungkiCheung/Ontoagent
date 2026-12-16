@@ -1,0 +1,24 @@
+{
+  "name": "ontoagent",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "An ontology-native data agent built on the @deepseek-ai/cordis kernel.",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "demo": "tsx scripts/demo.ts",
+    "test": "tsx --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "check": "pnpm typecheck && pnpm test"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "4.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  }
+}

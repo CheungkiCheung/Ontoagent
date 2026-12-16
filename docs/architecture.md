@@ -1,0 +1,165 @@
+# 架构
+
+## 约束
+
+产品是独立应用。根 Context 由 [src/kernel/index.ts](../src/kernel/index.ts) 创建，四个服务由本仓库启动。Cordis 精确固定为 `@deepseek-ai/cordis@4.2.1`，没有 DSH 依赖。内核选择的原因见 [ADR 0001](adr/0001-standalone-cordis-kernel.md)。
+
+领域类型和纯逻辑放在 [src/domain](../src/domain) 与 [src/engine](../src/engine)，不导入 Cordis。适配器使用 SQLite。`src/kernel` 只做组合、依赖注入、生命周期、事件和对外入口。这样引擎可以脱离框架单独评测，将来也能在隔离的 Cordis Context 中加载。
+
+当前切片只做单租户、单进程、SQLite、文件 workspace。它验证内核边界与数据形状，不是生产部署形态。
+
+## 服务拓扑
+
+```text
+Context
+├─ ontology   OntologyService      版本、激活、账本
+├─ source     SqliteSourceService  只读数据库、快照、执行
+├─ agent      DataAgentService     inject ontology, source
+└─ evolution  EvolutionService     inject ontology, source
+```
+
+服务都是 `Service` 子类，通过 `super(ctx, 'name')` 注册到本应用的根 Context。`agent` 和 `evolution` 用静态 `inject` 声明依赖，Cordis 在依赖就绪后才启动它们。`source` 用 `ctx.effect` 注册一个释放器，关闭 SQLite 连接。事件监听器在拥有它的 fiber 释放时自动移除，这一行为有测试覆盖。
+
+`src/kernel` 还对 Cordis 的 `Context` 和 `Events` 接口做了类型扩展，所以 `ctx.ontology`、`ctx.evolution` 以及事件参数都有类型。
+
+## 本体
+
+核心形状在 [src/domain/ontology.ts](../src/domain/ontology.ts)。
+
+```ts
+interface OntologyBody {
+  sourceId: string
+  entities: Record<string, OntologyEntity>
+  relations: Record<string, OntologyRelation>
+  metrics: Record<string, OntologyMetric>
+}
+
+interface Ontology extends OntologyBody {
+  version: string
+  createdAt: string
+  parent?: string
+  reason?: string
+}
+```
+
+实体保留物理表名，属性保留物理列名。面向业务的名字、角色、同义词、值样例和证据也在属性上。属性角色为 `identifier`、`dimension`、`measure`、`time` 之一。
+
+关系只表达安全方向。`from -> to` 的 `many-to-one` 表示 `from` 的每一行最多匹配 `to` 的一行，因此从指标基础实体沿该方向连接不会复制基础行。`one-to-one` 可以双向安全连接。这个方向限制正是“按品类看订单数”不会用订单表直接连订单明细导致重复计数的原因。
+
+复合主键按一组列保存，不伪装成单列主键。快照标记的 `primaryKeyColumns` 可以是多列；只有单列主键才把外键关系升级成 `one-to-one`。否则多对多关联表会产生反向安全边，把两个客户算成三个。`tests/safety.test.ts` 用结果证明了这一条。
+
+指标包含基础实体、聚合、属性、内置过滤、同义词、单位与缩放。缩放用于分转元这类转换。`orders.status = completed` 这类业务口径写在指标里，不交给每次提问重新猜。
+
+证据是带种类的来源指针。当前有 `schema`、`glossary`、`profile`、`feedback`、`eval` 五种枚举，实体、属性、关系和指标都保存证据。当前快照生成主要写入 `schema`，词表与指标提示写入 `glossary`。
+
+已发布版本是不可变文件，版本切换通过 workspace 的 active 指针完成。`OntologyService.publish()` 在内容相同的时候不产生新版本。新版本从旧版本克隆，不原地修改已发布对象。已发布对象在运行时由 `deepFreeze` 冻结，planner 收到的是 `structuredClone` 的副本。planner 试图修改副本不会污染当前版本。
+
+## 一键生成的边界
+
+`bootstrapOntology(snapshot, hints)` 在 [src/engine/bootstrap.ts](../src/engine/bootstrap.ts)。它分两部分。
+
+确定性的部分读取 SQLite 的 `sqlite_master`、`PRAGMA table_info`、`foreign_key_list` 和 `index_list`，推断类型、主键、外键、唯一性、单列基数，并给小表采样低基数值。再由类型与命名规则给出属性角色、自动候选指标和待复核提示。
+
+业务语义目前来自 `OntologyHints`。它提供表和列的业务名、同义词、人工指定的时间角色，以及复核过的指标定义。示例见 [src/examples/commerce.ts](../src/examples/commerce.ts)。这是文档抽取或 LLM 提议将来接入的位置。当前切片没有调用任何模型做抽取，文档和指标提示是显式输入。
+
+`bootstrapOntology` 是纯函数，不写文件也不发布。非法提示在边界抛出 `BootstrapInputError`。产物是草稿，由调用方决定是否发布。
+
+## 问答路径
+
+`DataAgentService.ask(question)` 返回三种结果之一。
+
+| 状态 | 含义 |
+| --- | --- |
+| `answered` | 有本体版本、计划、SQL、参数、列、行和耗时 |
+| `needs-clarification` | planner 缺指标或有歧义，带错误码和可选提示，不执行 SQL |
+| `error` | 无本体、planner 抛错、语义编译失败或执行失败，带错误码 |
+
+planner 只输出 [QueryPlan](../src/domain/query.ts)。
+
+```ts
+interface QueryPlan {
+  metric: string
+  dimensions?: FieldRef[]
+  filters?: Array<{ field: FieldRef; op: 'eq' | 'in' | 'gte' | 'gt' | 'lte' | 'lt'; value: JsonScalar | JsonScalar[] }>
+  orderBy?: { by: 'metric' | FieldRef; direction: 'asc' | 'desc' }
+  limit?: number
+}
+```
+
+当前 planner 是 [LexicalPlanner](../src/engine/lexical-planner.ts)，离线、确定性。它做最长词匹配来选指标，用已复核的词表找维度和值过滤，解析显式的年份和月份，识别最高、最低、前 N。同一字段命中多个采样值时，只有最长值完整包含其他提到才采用最长值，否则返回 `AMBIGUOUS_FILTER`。相对时间如“去年”会返回 `UNSUPPORTED_TIME`，不会被忽略。它不认识任意自然语言，这不是长期方案。LLM planner 的输出应当是同一个 `QueryPlan`，并经过同样校验。planner 抛出的异常变成结构化的 `PLANNER_FAILED` 结果。
+
+`compileQuery()` 在 [src/engine/semantic-compiler.ts](../src/engine/semantic-compiler.ts) 完成所有校验与 SQL 生成。
+
+- 指标、属性、排序字段必须在本体里。
+- 维度或过滤字段必须能从指标基础实体沿安全关系到达。否则报 `UNREACHABLE_FIELD`。
+- 用户过滤不能和指标内置过滤矛盾。冲突报 `CONFLICTING_FILTER`。
+- `limit` 必须是 1 到 1000 的整数。有限行数必须带显式排序，否则报 `MISSING_ORDER_BY`。
+- SQL 标识符全部来自本体并加引号。过滤值是参数，SQL 文本里没有用户的值和日期。
+- 没有显式排序但有维度时，按维度升序排列，输出稳定。
+
+编译产物是 `{ sql, params, columns }`。`SqliteSourceService` 用只读的连接执行它。读连接让写操作不是靠提示词约束，而是由 SQLite 拒绝；测试里验证了写语句会失败。
+
+## 自进化
+
+变更类型 [OntologyMutation](../src/domain/evolution.ts) 是一个可判别联合。当前只有 `add-metric-synonym` 和 `add-property-synonym`。变更通过 `applyMutation` 应用在克隆的本体身体上，原对象不动。对同一同义词重复应用是空操作。
+
+`EvolutionService` 的状态流是：
+
+```text
+proposed ──> passed ──> promoted
+    │
+    └───────> rejected
+```
+
+一次闭环有五个检查。
+
+1. 提议时先应用一次变更，目标不存在就立即失败，账本里不会出现坏候选。
+2. 候选保存基础版本和全部评测信息。评测前核对当前版本还是基础版本，否则报 `STALE_CANDIDATE`。
+3. 同一个金问题集在本体变更前后各跑一次。每一条都要经过 planner、编译器、执行和行比较。`runEval()` 也给 planner 每条用例一个本体副本，后续编译和比较使用未被 planner 改写的本体。否则一个会改写输入的 planner 可以把基线打成 0/11，再把回归候选误判成净改进。
+4. 通过条件是至少一条由失败变通过，且没有一条由通过变失败。只改善期望值但制造回归的候选会被拒绝。
+5. 发布前再核对版本。发布生成新的不可变版本，父版本明确指向候选的基础版本。回滚只是激活旧版本，不删除新版本。
+
+候选 ID 由基础版本与变更内容的内容哈希决定。已经发布且仍是当前状态的同一变更再次调用会返回原候选，不产生新版本。回滚后再次提出同一变更会生成新的尝试记录。
+
+候选记录保存在 workspace 的 `candidates/<id>.json`，每次状态变化都会更新。`ledger.jsonl` 只追加，记录 `ontology/published`、`ontology/activated`、`candidate/proposed`、`candidate/evaluated`、`candidate/promoted` 和 `evolution/rolled_back`。进程重启后版本、当前指针、候选和账本都能恢复。
+
+尚未实现的是从失败轨迹自动生成候选。`evolve(mutation)` 的变更由调用方给出，当前切片只证明评测与发布这段闭环可信。
+
+## 持久化布局
+
+```text
+<workspace>/
+  ontology/v1.json
+  ontology/v2.json
+  state.json
+  candidates/c-<hash>.json
+  ledger.jsonl
+```
+
+JSON 写入使用同目录临时文件再重命名，避免读者看到半写入的文件。workspace 只有一个进程内的写入者。多个进程同时写、文件锁和崩溃中的候选恢复还没有实现。演示脚本会重建 `.ontoagent/demo` 这一个固定目录，测试每个用例使用独立临时目录并在结束时删除。
+
+## 已验证的行为
+
+`pnpm check` 运行类型检查和 24 个行为测试，全部通过。测试断言可观察的答案、SQL 结果和状态。编译器测试会锁定生成的 SQL 形状和参数，因为 SQL 本身就是对外返回的可追溯产物。
+
+| 测试文件 | 覆盖 |
+| --- | --- |
+| [tests/bootstrap.test.ts](../tests/bootstrap.test.ts) | 无提示时的结构推断、外键方向、采样、证据、提示覆盖、非法提示 |
+| [tests/compiler.test.ts](../tests/compiler.test.ts) | 参数化 SQL、连接安全、指标过滤、冲突、限制、只读和值注入 |
+| [tests/agent.test.ts](../tests/agent.test.ts) | 全部基线金问题、澄清、无本体、Top N、值过滤 |
+| [tests/evolution.test.ts](../tests/evolution.test.ts) | 10/11 到 11/11、拒绝回归、过期候选、账本、回滚、重启恢复 |
+| [tests/kernel.test.ts](../tests/kernel.test.ts) | 独立 Cordis 启动、四个服务、fiber 释放监听器、根 Context 释放 |
+| [tests/safety.test.ts](../tests/safety.test.ts) | 复合主键不放行反向连接、重叠采样值的具体值与澄清、planner 隔离与报错、变更评测的同类隔离 |
+
+演示结果来自 [scripts/demo.ts](../scripts/demo.ts)：从 SQLite 快照发布 `v1`，11 条金问题通过 10 条，增加“销售额”同义指标后通过 11 条，没有回归，发布 `v2`。这 11 条同时用于选型和门禁，还没拆出留出集。这是功能回归结果，不是泛化证据，也不是性能基准。
+
+## 已知限制与下一步
+
+- 只有 SQLite。下一连接器应生成同一个 `SourceSnapshot`，编译路径不随数据库品牌分叉。
+- planner 只有词法实现。接 LLM 时要在边界校验模型返回的 JSON，不能让模型返回 SQL。
+- 只支持显式年份和月份的时间过滤，没有同比、环比、时间粒度分组和多轮上下文。
+- 只支持同义词变更。指标定义变更、关系基数变更、新增指标需要各自的验证规则。
+- 候选评测每次跑全量金问题，没有缓存、并行或分层。当前 11 条同时用于选型和门禁，没有留出集。规模扩大前要拆快速回归集、留出集和客户私有集。
+- `ctx.isolate()` 尚未用于候选影子服务。目前先评测候选本体身体，纯函数使其不污染当前服务。
+- 没有鉴权、多租户隔离、审批工作流、连接器密钥管理、部署和可观测性。
+- Node 内置 `node:sqlite` 仍标记为 experimental。它适合当前验证，进入生产前要评估替代驱动。
