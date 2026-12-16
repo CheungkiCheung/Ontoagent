@@ -150,7 +150,7 @@ React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node �
 
 有几个状态只在这个 Node 进程中：`recentAsks` 最近提问列表和最近一次开发集运行结果。重启平台后它们会消失；本体版本、候选和账本仍在 workspace 里。第一阶段的下一步会把评测运行和平台状态落盘。平台默认只监听 `127.0.0.1:4320`，没有登录或租户权限，不能直接暴露到公网。变更 API 要求 `content-type: application/json`，并拒绝 `Sec-Fetch-Site: cross-site` 或非本地的 `Origin`。这只挡住浏览器的跨站简单请求，不是用户认证。
 
-盲留出集由 `ONTOAGENT_HOLDOUT_FILE` 或 `--holdout-file` 指定，文件必须放在仓库外。启动时 `loadHoldoutFile()` 在 [src/engine/holdout.ts](../src/engine/holdout.ts) 校验结构并记录 sha256。`POST /api/evals/holdout/run` 使用同一个 `ctx.agent.ask()` 运行，state 和 API 只返回 `HoldoutRunRecord` 聚合，不含题面、expected、逐题 outcome 或原因。每个类别也只报告通过数与总数。每次运行把聚合写进 workspace 的追加式账本。CLI [scripts/holdout-eval.ts](../scripts/holdout-eval.ts) 读取同一格式，默认只打印聚合 manifest。
+盲留出集由 `ONTOAGENT_HOLDOUT_FILE` 或 `--holdout-file` 指定。文件不进入 Git，推荐放在工作区之外；当前本地样本放在被忽略的 `.ontoagent-private/` 目录。启动时 `loadHoldoutFile()` 在 [src/engine/holdout.ts](../src/engine/holdout.ts) 校验结构并记录 sha256。`POST /api/evals/holdout/run` 使用同一个 `ctx.agent.ask()` 运行，state 和 API 只返回 `HoldoutRunRecord` 聚合，不含题面、expected、逐题 outcome 或原因。每个类别也只报告通过数与总数。每次运行把聚合写进 workspace 的追加式账本。CLI [scripts/holdout-eval.ts](../scripts/holdout-eval.ts) 读取同一格式，默认只打印聚合 manifest。
 
 ## 已验证的行为
 

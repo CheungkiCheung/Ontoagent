@@ -55,13 +55,15 @@ ONTOAGENT_HOLDOUT_FILE=/path/outside/repo/holdout.json pnpm platform
 pnpm holdout:eval --file=/path/outside/repo/holdout.json --out=docs/measurements/<record>.json
 ```
 
+首轮 `commerce-holdout-v1` 的 24 条题（18 可答、6 需澄清）测得 24/24，其中可答 18/18、正确澄清 6/6、执行错误 0。这是单次、单数据集、由同供应商模型在另一上下文生成的题，不能用来说明泛化。配置、文件哈希和限制见 [盲留出集记录](docs/measurements/2026-12-17-holdout-commerce-v1.md)。
+
 在浏览器里走通的路径：
 
 - 概览：上手进度、本体规模、最近提问、下一步和评测状态。
 - 提问：业务语言输入，结果表或单值答案；可展开指标、过滤、SQL、参数和计划。无依据的词会返回需要澄清。
 - 本体：指标、实体、关系三个视图，带业务名、同义词、内置口径和证据；可以查看历史版本并恢复。
 - 改进：给指标或字段登记同义词，候选自动跑开发集前后评测；通过后仍由人确认发布，发布后可回滚。
-- 评测：运行开发集并逐题查看；配置仓库外的 holdout 文件后，可以运行盲留出集并只看汇总。
+- 评测：运行开发集并逐题查看；配置一个不进入 Git 的私有 holdout 文件后，可以运行盲留出集并只看汇总。
 - 设置：数据源、当前 planner、模型和系统边界。
 
 这一轮还没有接通的工作要用界面本身说明，不能用假按钮遮住：任意 SQLite 的创建/导入流程、评测历史持久化和多用户权限仍是下一轮工作。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
@@ -76,7 +78,7 @@ pnpm holdout:eval --file=/path/outside/repo/holdout.json --out=docs/measurements
 | --- | --- | --- |
 | 自进化 | 类型化变更、候选持久化、金问题前后评测、通过才发布的门禁、版本血缘、回滚、账本 | 从线上失败轨迹自动提出变更、更多变更类型、影子评测、审批策略、线上监控 |
 | 一键本体 | SQLite 结构、外键、基数、低基数取值采样、证据；无指标提示时自动生成候选指标；演示用显式复核的指标定义 | 从文档和对话抽取业务词义、跨源合并与冲突消解、PostgreSQL 等其他连接器、标准本体导出 |
-| 快而准 | 类型化计划、确定性编译、安全连接、参数绑定、只读执行、11 条开发题、DeepSeek planner、严格指标 grounding、盲留出集运行器 | 盲留出集实测结论、真实客户数据基准、交错延迟与成本测量、多轮、缓存、更大规模评测 |
+| 快而准 | 类型化计划、确定性编译、安全连接、参数绑定、只读执行、11 条开发题、DeepSeek planner、严格指标 grounding、盲留出集运行器；首轮 24 条盲留出为 24/24（单次） | 更多盲集与真实客户数据基准、交错延迟与成本测量、多轮、缓存、更大规模评测 |
 
 “完整自进化”是目标，不是当前事实。可验收的定义和推进顺序写在 [docs/product.md](docs/product.md)。当前实现只允许一种低风险变更，即给指标或属性增加同义词。
 
@@ -106,7 +108,7 @@ pnpm demo
 | [tests](tests) | 35 个行为测试（模型实测在 `llm:eval`） |
 | [scripts/demo.ts](scripts/demo.ts) | 可重复运行的端到端演示 |
 | [scripts/llm-eval.ts](scripts/llm-eval.ts) | 真实模型对 11 条金问题的测量脚本 |
-| [scripts/holdout-eval.ts](scripts/holdout-eval.ts) | 读取仓库外盲留出集并输出聚合结果 |
+| [scripts/holdout-eval.ts](scripts/holdout-eval.ts) | 读取私有盲留出集并输出聚合结果 |
 | [scripts/platform.ts](scripts/platform.ts) | 启动本地工作台和 Cordis 服务 |
 | [src/platform/server.ts](src/platform/server.ts) | HTTP API、静态文件与工作台状态 |
 | [web](web) | React 工作台界面 |
@@ -117,7 +119,7 @@ pnpm demo
 
 ## 下一阶段的三个问题
 
-1. 第一阶段平台还差连接任意 SQLite 的创建流程、盲留出集运行器和评测历史的持久化。补完后再扩真实客户问法、做模型交错测量和 thinking 模式对比。
+1. 第一阶段平台还差连接任意 SQLite 的创建流程、评测历史持久化和账号权限。补完后再扩真实客户问法、做模型交错测量和 thinking 模式对比。
 2. 把“一个失败问题”交给失败挖掘流程，自动生成有证据的候选变更，再让现有门禁决定它能不能发布。这是自进化从演示走向产品的关键一步。
 3. 选一个真实数据集做基线，测执行准确率、p50 和 p95 延迟、单问成本，以及人工对本体草稿的修改量。没有这些测量，就不能对外说“够快够准”。
 
