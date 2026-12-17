@@ -11,6 +11,8 @@
     "demo": "tsx scripts/demo.ts",
     "llm:eval": "tsx --env-file=.env.local scripts/llm-eval.ts",
     "holdout:eval": "tsx scripts/holdout-eval.ts",
+    "evidence:export": "tsx scripts/evidence-export.ts",
+    "evidence:verify": "tsx scripts/verify-evidence.ts",
     "platform": "tsx scripts/platform.ts",
     "start": "vite build && tsx scripts/platform.ts",
     "web:build": "vite build",

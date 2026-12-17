@@ -28,6 +28,7 @@ import { appendEvalHistory, evalSetHash } from './eval-history.ts'
 import { buildSchemaHealth } from './schema-certification.ts'
 import { FailureError } from './failures.ts'
 import { suggestFailureMutation } from './failures.ts'
+import { buildEvidenceBundle } from './evidence.ts'
 
 export type { PlannerInfo, RecentAsk, DevRun } from './types.ts'
 
@@ -572,6 +573,10 @@ export async function startPlatformServer(
     }
     if (url.pathname === '/api/state' && method === 'GET') {
       sendJson(res, 200, await buildState(runtime))
+      return
+    }
+    if (url.pathname === '/api/evidence' && method === 'GET') {
+      sendJson(res, 200, buildEvidenceBundle(runtime))
       return
     }
     if (url.pathname === '/api/ontology' && method === 'GET') {

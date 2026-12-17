@@ -164,11 +164,13 @@ React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node �
 
 源结构认证由 `src/engine/schema-drift.ts` 与 `src/platform/schema-certification.ts` 管理。`SchemaShape` 只纳入表、列、声明类型、nullable、主键、唯一约束和引用；`schemaFingerprint()` 是对这个形状的 sha256，数据行不参与。工作区首次加载或新上传时写 `schema-certification.json`；之后每次 `/api/state` 都把当前 `ctx.source.snapshot()` 的形状与已认证形状比较。若不同，`schemaHealth.status` 为 `drifted`，逐表列差异；本体仍兼容时可以使用 `POST /api/schema/recertify` 由人工复核并写入新认证（ledger 记 `schema/recertified`），不兼容时该接口返回 `409 SCHEMA_INCOMPATIBLE`，必须 `POST /api/schema/redraft` 从当前源重建草稿、在数据源页审核发布。发布时再次用 `ontologySchemaIssues()` 检查草稿。漂移期间 `ask`、候选的 propose/evaluate/promote/rollback、开发集与盲留出运行、失败候选提议返回 `409 SCHEMA_DRIFTED`；UI 全局 banner 显示两端指纹、变化的表和恢复按钮。检测发生在读取 state 时，没有后台轮询。
 
+`GET /api/evidence` 由 `src/platform/evidence.ts` 生成自包含证据包；`buildEvidenceBundle(runtime)` 读取版本、源认证、开发题、评测历史、候选、失败和 ledger，绝不把 `runtime.holdout.set.cases` 写进包，只写 holdout 的名称、版本、题数、sha256、最近一次聚合。`verifyEvidenceBundle()` 是离线可用的结构校验：重算每个版本/开发题/评测历史/ledger 和整包的 sha256、从已认证与当前 `SchemaShape` 重算指纹与漂移表、重算本体兼容性 issues 和 `schemaHealth.status`，并检查 holdout 对象及历史中没有题面/预期/report 字段。设置页提供下载，`scripts/evidence-export.ts` 从运行中的平台取包，`scripts/verify-evidence.ts` 独立校验。[evidence-bundle.md](evidence-bundle.md) 说明格式与信任边界：摘要不是数字签名。
+
 盲留出集不再只属于 demo。在「评测」页上传 JSON 会调用 `POST /api/evals/holdout/bind`，`parseHoldoutSet()` 校验结构后原子写入当前工作区的 `holdout.json`（权限 600），state 与 API 只返回名称、版本、题数、sha256 和最近一次汇总，绝不返回题面、expected、逐题 outcome 或原因。`POST /api/evals/holdout/run` 使用同一个 `ctx.agent.ask()` 运行，只把 `HoldoutRunRecord` 聚合写进账本；重新绑定会清空旧汇总并持久化。启动时的 `ONTOAGENT_HOLDOUT_FILE` 或 `--holdout-file` 仍可给 demo 提供默认文件，已有工作区文件优先。CLI [scripts/holdout-eval.ts](../scripts/holdout-eval.ts) 读取同一格式，默认只打印聚合 manifest。
 
 ## 已验证的行为
 
-`pnpm check` 运行类型检查和 37 个行为测试，全部通过。测试断言可观察的答案、SQL 结果和状态。编译器测试会锁定生成的 SQL 形状和参数，因为 SQL 本身就是对外返回的可追溯产物。
+`pnpm check` 运行类型检查和 38 个行为测试，全部通过。测试断言可观察的答案、SQL 结果和状态。编译器测试会锁定生成的 SQL 形状和参数，因为 SQL 本身就是对外返回的可追溯产物。
 
 | 测试文件 | 覆盖 |
 | --- | --- |

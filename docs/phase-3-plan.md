@@ -28,9 +28,11 @@ Phase 2 已经让一个上传的 SQLite 工作区独立走完闭环：审核本�
 - 有不兼容时，`POST /api/schema/recertify` 返回 `409 SCHEMA_INCOMPATIBLE`。用户可 `POST /api/schema/redraft` 从当前源重建草稿、在数据源页重新审核改动并发布；发布时再次校验结构兼容性，成功后自动重新认证。
 - 全局 UI 显示漂移 banner、表级差异、兼容性问题和两条恢复路径。
 
-### M2 — 可导出的证据包（下一里程碑）
+### M2 — 可导出的证据包（已完成）
 
-导出只含可审计材料的 JSON 包：工作区、本体版本、源结构指纹、开发题（可公开）、盲留出集的名称/版本/哈希/聚合结果（**绝不含题面或逐题结果**）、评测历史、ledger 摘要与代码提交信息；并提供一个独立校验函数/命令，能检查包内哈希与跨文件一致性。
+`GET /api/evidence` 返回自包含的 JSON 证据包，设置页提供下载、`pnpm evidence:export` 可从运行中的平台取回，`pnpm evidence:verify` 离线重算。包内包含工作区、当前 planner、git 提交、全部本体版本正文与摘要、已认证/当前源结构形状与 `schemaHealth`、开发题、评测历史、候选、失败记录、ledger 和完整 integrity 摘要。盲留出集只包含名称/版本/题数/哈希/聚合 summary，**不包含题面、预期或逐题 outcome**。
+
+校验器重算每个本体版本正文、开发题、评测历史、ledger 和整体包的 sha256，从 shape 重算结构指纹与漂移列表，并重算本体对当前源的兼容性 issues 和认证状态；它还专门检查盲留出集对象/历史中没有 forbidden 字段。当前为 16 项检查。格式、边界和 CLI 用法见 [evidence-bundle.md](evidence-bundle.md)。
 
 ### M3 — 人工审核记录与盲测记录
 

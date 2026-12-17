@@ -118,6 +118,39 @@ export function SettingsPage({ state }: { state: PlatformState }) {
             </li>
           </ul>
         </section>
+
+        <section className="card settings-card settings-card-wide evidence-export-card">
+          <div className="settings-card-head">
+            <span className="settings-icon" aria-hidden="true">
+              <Icon name="shield" size={20} />
+            </span>
+            <div>
+              <p className="section-label">证据与移交</p>
+              <h2>导出可独立校验的知识证据包</h2>
+            </div>
+            <Pill tone={state.schemaHealth.status === 'certified' ? 'green' : 'red'}>
+              {state.schemaHealth.status === 'certified' ? '源结构已认证' : '源结构漂移'}
+            </Pill>
+          </div>
+          <p className="settings-note">
+            证据包包含本体版本、源结构认证、开发题与预期、评测历史、候选、失败记录和整体摘要。盲留出集只包含名称、版本、哈希与聚合结果，不包含题面、预期或逐题结果。
+          </p>
+          <div className="evidence-export-actions">
+            <a
+              className="btn btn-secondary btn-small"
+              href="/api/evidence"
+              download={`ontoagent-evidence-${state.workspace.id}.json`}
+            >
+              导出当前工作区证据包
+            </a>
+            <span>
+              用 <code>pnpm evidence:verify --file=&lt;文件&gt;</code> 重算摘要并检查内容一致性。
+            </span>
+          </div>
+          <p className="settings-note">
+            当前：{state.versions.length} 个本体版本 · {state.dev.cases.length} 条开发题 · {state.evalHistory.length} 条评测历史 · {state.candidates.length} 个候选。校验只能证明包内一致，不等于签名或来源鉴权。
+          </p>
+        </section>
       </div>
     </>
   )

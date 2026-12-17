@@ -5,6 +5,7 @@ import type {
   DraftPatch,
   DraftTarget,
   EvalCase,
+  EvidenceBundle,
   FailureView,
   HoldoutRunRecord,
   MutationPayload,
@@ -64,6 +65,7 @@ function post<T>(path: string, body: unknown): Promise<T> {
 
 export const api = {
   state: () => request<PlatformState>('/api/state'),
+  evidenceBundle: () => request<EvidenceBundle>('/api/evidence'),
   ontology: (version?: string) =>
     request<PlatformOntologyResponse>(
       version ? `/api/ontology?version=${encodeURIComponent(version)}` : '/api/ontology',

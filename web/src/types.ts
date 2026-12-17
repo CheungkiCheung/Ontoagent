@@ -12,8 +12,10 @@ import type {
   SchemaHealth,
   WorkspaceListing,
 } from '../../src/platform/types.ts'
+import type { EvidenceBundle } from '../../src/platform/evidence.ts'
 
 export type { AskResult, CandidateRecord, EvalCase, EvalReport, MetricDefinitionValue, Ontology }
+export type { EvidenceBundle }
 export type {
   Aggregation,
   DraftPatch,
