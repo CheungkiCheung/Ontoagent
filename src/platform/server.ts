@@ -25,6 +25,7 @@ import { WorkspaceError } from './workspaces.ts'
 import { savePlatformMemory } from './memory.ts'
 import { DevCaseError } from './dev-cases.ts'
 import { appendEvalHistory, evalSetHash } from './eval-history.ts'
+import { buildSchemaHealth } from './schema-certification.ts'
 import { FailureError } from './failures.ts'
 import { suggestFailureMutation } from './failures.ts'
 
@@ -436,7 +437,8 @@ function errorResponse(res: ServerResponse, error: unknown): void {
         ? 404
         : error.code === 'DUPLICATE_NAME' ||
             error.code === 'NO_DRAFT' ||
-            error.code === 'PROTECTED_WORKSPACE'
+            error.code === 'PROTECTED_WORKSPACE' ||
+            error.code === 'SCHEMA_INCOMPATIBLE'
           ? 409
           : error.code === 'SOURCE_TOO_LARGE'
             ? 413
@@ -465,6 +467,7 @@ export async function startPlatformServer(
     const ctx = runtime.ctx
     const current = ctx.ontology.current
     const holdout = runtime.holdout
+    const schemaHealth = buildSchemaHealth(runtime.schemaCertification, ctx.source.snapshot(), current)
     return {
       workspace: {
         id: runtime.id,
@@ -522,6 +525,7 @@ export async function startPlatformServer(
         return { ...failure, ...(suggestion ? { suggestion } : {}) }
       }),
       evalHistory: runtime.evalHistory.slice().reverse(),
+      schemaHealth,
       suggestions: runtime.suggestions.length > 0 ? runtime.suggestions : fallbackSuggestions(current),
       onboarding: runtime.draft
         ? {
@@ -551,6 +555,16 @@ export async function startPlatformServer(
         throw new HttpError(409, 'NO_ONTOLOGY', '还没有发布本体。请先在数据源页审核并发布本体。')
       }
       return current
+    }
+    const requireCertifiedSource = (): void => {
+      const health = buildSchemaHealth(runtime.schemaCertification, ctx.source.snapshot(), ctx.ontology.current)
+      if (health.status === 'drifted') {
+        throw new HttpError(
+          409,
+          'SCHEMA_DRIFTED',
+          '源数据库结构在审核后已经变化，旧认证已失效。请在页面顶部查看漂移说明，并重新认证或重建草稿。',
+        )
+      }
     }
     if (url.pathname === '/api/health' && method === 'GET') {
       sendJson(res, 200, { ok: true, service: 'ontoagent-platform', startedAt: now() })
@@ -587,6 +601,7 @@ export async function startPlatformServer(
     if (url.pathname === '/api/ask' && method === 'POST') {
       const body = await readJsonBody(req)
       const question = requireString(body, 'question', 2000)
+      requireCertifiedSource()
       const result = await ctx.agent.ask(question)
       runtime.recentAsks.unshift({
         at: now(),
@@ -615,6 +630,7 @@ export async function startPlatformServer(
       return
     }
     if (url.pathname === '/api/evolution/propose' && method === 'POST') {
+      requireCertifiedSource()
       const body = await readJsonBody(req)
       const mutation = parseMutation(body)
       const reason = optionalString(body, 'reason', 2000) ?? 'Proposed in the workbench.'
@@ -623,12 +639,14 @@ export async function startPlatformServer(
       return
     }
     if (url.pathname === '/api/evolution/evaluate' && method === 'POST') {
+      requireCertifiedSource()
       const body = await readJsonBody(req)
       const candidateId = requireString(body, 'candidateId', 100)
       sendJson(res, 200, { candidate: await ctx.evolution.evaluate(candidateId) })
       return
     }
     if (url.pathname === '/api/evolution/promote' && method === 'POST') {
+      requireCertifiedSource()
       const body = await readJsonBody(req)
       const candidateId = requireString(body, 'candidateId', 100)
       const candidate = ctx.evolution.promote(candidateId)
@@ -636,6 +654,7 @@ export async function startPlatformServer(
       return
     }
     if (url.pathname === '/api/evolution/rollback' && method === 'POST') {
+      requireCertifiedSource()
       const body = await readJsonBody(req)
       const version = requireString(body, 'version', 20)
       if (!/^v\d+$/.test(version)) throw new HttpError(400, 'INVALID_VERSION', 'Version must look like v1.')
@@ -645,6 +664,7 @@ export async function startPlatformServer(
       return
     }
     if (url.pathname === '/api/evals/dev/run' && method === 'POST') {
+      requireCertifiedSource()
       const current = requireCurrentOntology()
       if (runtime.cases.length === 0) {
         throw new HttpError(409, 'NO_DEV_CASES', '这个工作区还没有开发题，暂时不能运行开发集评测。')
@@ -682,6 +702,7 @@ export async function startPlatformServer(
       return
     }
     if (url.pathname === '/api/evals/holdout/run' && method === 'POST') {
+      requireCertifiedSource()
       const holdout = runtime.holdout
       if (!holdout) {
         throw new HttpError(
@@ -788,7 +809,22 @@ export async function startPlatformServer(
       sendJson(res, 200, { failures: updated.failures })
       return
     }
+    if (url.pathname === '/api/schema/recertify' && method === 'POST') {
+      const body = await readJsonBody(req)
+      const note = optionalString(body, 'note', 500) ?? ''
+      await workspaces.recertifySchema(note)
+      const state = await buildState(runtime)
+      sendJson(res, 200, { schemaHealth: state.schemaHealth })
+      return
+    }
+    if (url.pathname === '/api/schema/redraft' && method === 'POST') {
+      await workspaces.redraftFromSource()
+      const state = await buildState(runtime)
+      sendJson(res, 200, { draft: state.onboarding, schemaHealth: state.schemaHealth })
+      return
+    }
     if (url.pathname === '/api/failures/propose' && method === 'POST') {
+      requireCertifiedSource()
       const body = await readJsonBody(req)
       const failureId = requireString(body, 'failureId', 120)
       const candidate = await workspaces.proposeFailure(failureId)

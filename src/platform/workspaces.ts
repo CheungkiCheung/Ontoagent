@@ -12,16 +12,23 @@ import { basename, dirname, join, resolve } from 'node:path'
 import type { LoadedHoldout } from '../domain/holdout.ts'
 import type { DraftPatch, DraftTarget } from '../domain/ontology.ts'
 import type { Planner } from '../domain/query.ts'
+import type { SourceSnapshot } from '../domain/source.ts'
 import { bootstrapOntology } from '../engine/bootstrap.ts'
 import { sha256 } from '../engine/digest.ts'
 import { applyDraftPatch } from '../engine/draft.ts'
 import { applyMutation } from '../engine/mutations.ts'
 import { parseHoldoutSet } from '../engine/holdout.ts'
+import { ontologySchemaIssues, schemaShape } from '../engine/schema-drift.ts'
 import { FileWorkspace } from '../engine/workspace.ts'
 import { commerceCases, commerceHints, seedCommerceDatabase } from '../examples/commerce.ts'
 import { bootDataAgentKernel } from '../kernel/index.ts'
 import { DevCaseError, createDevCase, loadDevCases, saveDevCases } from './dev-cases.ts'
 import { loadEvalHistory } from './eval-history.ts'
+import {
+  createSchemaCertification,
+  readSchemaCertification,
+  writeSchemaCertification,
+} from './schema-certification.ts'
 import {
   FailureError,
   dismissFailure as removeFailure,
@@ -57,6 +64,7 @@ type WorkspaceErrorCode =
   | 'PROTECTED_WORKSPACE'
   | 'INVALID_HOLDOUT'
   | 'NO_DRAFT'
+  | 'SCHEMA_INCOMPATIBLE'
 
 export class WorkspaceError extends Error {
   readonly code: WorkspaceErrorCode
@@ -292,9 +300,18 @@ export class WorkspaceManager implements PlatformHost {
   async publishDraft(): Promise<PlatformRuntime> {
     const runtime = this.current()
     if (!runtime.draft) throw new WorkspaceError('NO_DRAFT', '当前工作区没有待发布的本体草稿。')
+    const snapshot = runtime.ctx.source.snapshot()
+    const issues = ontologySchemaIssues(runtime.draft.body, schemaShape(snapshot))
+    if (issues.length > 0) {
+      throw new WorkspaceError(
+        'SCHEMA_INCOMPATIBLE',
+        `这份草稿与当前源结构不兼容，不能发布：${issues.slice(0, 3).join('；')}${issues.length > 3 ? `（另有 ${issues.length - 3} 处）` : ''}`,
+      )
+    }
     runtime.ctx.ontology.publish(runtime.draft.body, { reason: 'Onboarding review approved' })
     runtime.draft = null
     rmSync(this.draftFile(runtime.id), { force: true })
+    this.certifySchema(runtime, snapshot, 'published')
     return runtime
   }
 
@@ -394,6 +411,73 @@ export class WorkspaceManager implements PlatformHost {
     })
   }
 
+  async recertifySchema(note: string): Promise<PlatformRuntime> {
+    const runtime = this.current()
+    const snapshot = runtime.ctx.source.snapshot()
+    const ontology = runtime.ctx.ontology.current
+    if (!ontology) throw new WorkspaceError('NO_DRAFT', '还没有发布本体，不能做源结构认证。')
+    const issues = ontologySchemaIssues(ontology, schemaShape(snapshot))
+    if (issues.length > 0) {
+      throw new WorkspaceError(
+        'SCHEMA_INCOMPATIBLE',
+        `当前本体与源结构有 ${issues.length} 处不兼容，不能直接重新认证。请先重建草稿：${issues.slice(0, 2).join('；')}`,
+      )
+    }
+    const previousFingerprint = runtime.schemaCertification.certification.fingerprint
+    const noteText = note.trim().slice(0, 500)
+    runtime.schemaCertification = createSchemaCertification(
+      snapshot,
+      ontology.version,
+      'recertified',
+      {
+        certifiedAt: now(),
+        ...(noteText ? { note: noteText } : {}),
+        previousFingerprint,
+      },
+    )
+    writeSchemaCertification(runtime.ctx.ontology.workspaceDir, runtime.schemaCertification)
+    new FileWorkspace(runtime.ctx.ontology.workspaceDir).appendLedger({
+      type: 'schema/recertified',
+      at: now(),
+      ontologyVersion: ontology.version,
+      previousFingerprint,
+      fingerprint: runtime.schemaCertification.certification.fingerprint,
+      ...(noteText ? { note: noteText } : {}),
+    })
+    return runtime
+  }
+
+  private certifySchema(
+    runtime: PlatformRuntime,
+    snapshot: SourceSnapshot,
+    method: 'initial' | 'published',
+  ): void {
+    runtime.schemaCertification = createSchemaCertification(
+      snapshot,
+      runtime.ctx.ontology.current?.version ?? null,
+      method,
+      { certifiedAt: now() },
+    )
+    writeSchemaCertification(runtime.ctx.ontology.workspaceDir, runtime.schemaCertification)
+  }
+
+  async redraftFromSource(): Promise<PlatformRuntime> {
+    const runtime = this.current()
+    const snapshot = runtime.ctx.source.snapshot()
+    if (snapshot.tables.length === 0) {
+      throw new WorkspaceError('INVALID_SQLITE', '当前源没有可读取的表，不能重建草稿。')
+    }
+    const { body, notes } = bootstrapOntology(snapshot)
+    runtime.draft = { createdAt: now(), notes, body }
+    this.saveDraft(runtime.id, runtime.draft)
+    new FileWorkspace(runtime.ctx.ontology.workspaceDir).appendLedger({
+      type: 'schema/redraft_from_source',
+      at: now(),
+      ontologyVersion: runtime.ctx.ontology.current?.version ?? null,
+    })
+    return runtime
+  }
+
   private afterDevSetChanged(runtime: PlatformRuntime, type: string, caseId: string): void {
     runtime.lastDevRun = null
     runtime.ctx.evolution.invalidatePendingEvaluations('The workspace dev question set changed.')
@@ -464,6 +548,17 @@ export class WorkspaceManager implements PlatformHost {
       if (notes.length > 0) console.log(`Onboarding notes: ${notes.join(' ')}`)
     }
 
+    let schemaCertification = readSchemaCertification(workspace)
+    if (!schemaCertification) {
+      schemaCertification = createSchemaCertification(
+        ctx.source.snapshot(),
+        ctx.ontology.current?.version ?? null,
+        'initial',
+        { certifiedAt: now(), note: 'Initial source baseline' },
+      )
+      writeSchemaCertification(workspace, schemaCertification)
+    }
+
     const suggestions =
       record.id === DEMO_ID
         ? SUGGESTION_IDS.map((id) => commerceCases.find((testCase) => testCase.id === id)?.question).filter(
@@ -488,6 +583,7 @@ export class WorkspaceManager implements PlatformHost {
       lastDevRun: memory.lastDevRun,
       lastHoldoutRun: memory.lastHoldoutRun,
       evalHistory: loadEvalHistory(workspace),
+      schemaCertification,
       failures: loadFailures(workspace),
       draft: this.readDraft(record.id),
     }

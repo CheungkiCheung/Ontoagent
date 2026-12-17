@@ -14,7 +14,7 @@
 4. 这个失败问题产生一条带类型的变更，候选在 11 条金问题上前后各评一次。准确数从 `10/11` 升到 `11/11` 且没有回归，候选通过门禁，发布为 `v2`。这 11 条是开发集和门禁集；不用于调参的盲留出集另见下文。整个过程写入追加式账本，并支持回滚。
 5. 重启后从同一 workspace 恢复 `v2`，候选记录、本体版本和账本都在。
 
-`pnpm demo` 的输出覆盖以上五步。`pnpm check` 运行类型检查和 36 个行为测试。
+`pnpm demo` 的输出覆盖以上五步。`pnpm check` 运行类型检查和 37 个行为测试。
 
 ## DeepSeek planner
 
@@ -73,6 +73,8 @@ pnpm holdout:eval --file=/path/outside/repo/holdout.json --out=docs/measurements
 
 最近 8 条提问、最近一次开发集结果和最近一次盲留出集汇总会按工作区原子写入 `platform-memory.json`，重启后恢复。每次开发集/盲留出集运行的配置与分数追加到 `eval-history.jsonl`，评测页展示历史（开发集保留逐题结果，盲留出集只留汇总）。草稿审核已经可以修改实体/字段/指标的业务名、描述、同义词，以及指标的聚合方式和指标字段，修改会生成人工审核证据。每个工作区可以把自己的问答或澄清固定成开发题，并上传自己的盲留出集；开发题或盲留出集变化会让旧候选评测或旧盲留结果失效。草稿仍不能改表列结构、关系，也不能改 where 或 scale；这些指标定义变更可以在「改进」页通过 `set-metric-definition` 候选修改并经过门禁。账号权限仍是下一阶段工作。WAL 模式的 SQLite 会被明确拒绝，需要先 checkpoint 并关闭写入连接；上传上限是 8 MB。没有这些能力的地方在界面里明确标出。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
 
+Phase 3 正在补“可信知识资产”：每个工作区会为源 SQLite 的结构形状留存已认证指纹。源结构变化后，页面顶部会显示漂移 `banner`、变化表和使用中的兼容性检查，并阻止提问、评测和候选发布；结构仍兼容时要人工重新认证，不兼容时必须从当前源重建草稿、审核后发布。只改数据行不算结构漂移。详见 [Phase 3 计划](docs/phase-3-plan.md)。
+
 ![工作台概览](docs/screenshots/phase1/overview.png)
 
 ![数据源与本体的未发布草稿](docs/screenshots/phase1/onboarding-draft.png)
@@ -88,6 +90,8 @@ pnpm holdout:eval --file=/path/outside/repo/holdout.json --out=docs/measurements
 ![候选回答预览](docs/screenshots/phase2/failure-preview.png)
 
 ![评测历史与冻结配置](docs/screenshots/phase2/eval-history.png)
+
+![源结构漂移导致认证失效](docs/screenshots/phase3-schema-drift-incompatible.png)
 
 更多界面截图在 [docs/screenshots/phase1](docs/screenshots/phase1)。`pnpm ui:smoke` 会启动无头 Chrome、走一遍主要页面并发起一次真实提问；需要先运行 `pnpm start`。
 
@@ -124,7 +128,7 @@ pnpm demo
 | [src/kernel/services.ts](src/kernel/services.ts) | 四个 Cordis 服务：`ontology`、`source`、`agent`、`evolution` |
 | [src/kernel/index.ts](src/kernel/index.ts) | 启动自己的 Cordis 应用，不做 DSH 插件 |
 | [src/examples/commerce.ts](src/examples/commerce.ts) | 演示数据库、业务词表、指标定义、金问题 |
-| [tests](tests) | 36 个行为测试（模型实测在 `llm:eval`） |
+| [tests](tests) | 37 个行为测试（模型实测在 `llm:eval`） |
 | [scripts/demo.ts](scripts/demo.ts) | 可重复运行的端到端演示 |
 | [scripts/llm-eval.ts](scripts/llm-eval.ts) | 真实模型对 11 条金问题的测量脚本 |
 | [scripts/holdout-eval.ts](scripts/holdout-eval.ts) | 读取私有盲留出集并输出聚合结果 |
@@ -134,6 +138,8 @@ pnpm demo
 | [src/platform/dev-cases.ts](src/platform/dev-cases.ts) | 工作区开发题、澄清预期、持久化和候选失效 |
 | [src/platform/failures.ts](src/platform/failures.ts) | 失败收件箱、确定性同义词建议和候选证据链接 |
 | [src/platform/eval-history.ts](src/platform/eval-history.ts) | 只追加的评测历史、题集哈希和运行配置 |
+| [src/platform/schema-certification.ts](src/platform/schema-certification.ts) | 源结构认证文件、指纹健康检查和重新认证 |
+| [src/engine/schema-drift.ts](src/engine/schema-drift.ts) | 结构形状指纹、表级差异与本体/源兼容性检查 |
 | [src/platform/workspaces.ts](src/platform/workspaces.ts) | 多工作区、SQLite 上传、草稿和发布 |
 | [web/src/pages/OnboardingPage.tsx](web/src/pages/OnboardingPage.tsx) | 数据源上传、草稿审核与工作区切换 |
 | [src/engine/draft.ts](src/engine/draft.ts) | 草稿业务名、同义词与指标口径编辑及校验 |
@@ -141,6 +147,7 @@ pnpm demo
 | [docs/architecture.md](docs/architecture.md) | 内核边界、服务职责、数据形状和已知限制 |
 | [docs/product.md](docs/product.md) | 三个护城河的拆解、指标、路线和证伪条件 |
 | [docs/phase-2-plan.md](docs/phase-2-plan.md) | Phase 2 的护城河判断与工作顺序 |
+| [docs/phase-3-plan.md](docs/phase-3-plan.md) | Phase 3 的可信知识资产设计与验收 |
 | [docs/research/phase-2-oss-comparison.md](docs/research/phase-2-oss-comparison.md) | 2026 NVIDIA / 阿里 OSS 源码对照 |
 | [docs/adr/0001-standalone-cordis-kernel.md](docs/adr/0001-standalone-cordis-kernel.md) | 为什么是独立 Cordis 应用，而不是 DSH 插件 |
 | [decisions.tsv](decisions.tsv) | 本次构建的决策记录 |

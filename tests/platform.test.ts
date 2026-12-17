@@ -6,6 +6,7 @@ import { parseHoldoutSet } from '../src/engine/holdout.ts'
 import { LexicalPlanner } from '../src/engine/lexical-planner.ts'
 import { commerceCases } from '../src/examples/commerce.ts'
 import { startPlatformServer, type RunningPlatformServer } from '../src/platform/server.ts'
+import { createSchemaCertification } from '../src/platform/schema-certification.ts'
 import type { PlatformHost, PlatformRuntime, WorkspaceListing } from '../src/platform/types.ts'
 import { bootCommerce, stopCommerce, type CommerceKernel } from './helpers.ts'
 
@@ -28,6 +29,11 @@ function hostFromKernel(
     lastDevRun: null,
     lastHoldoutRun: null,
     evalHistory: [],
+    schemaCertification: createSchemaCertification(
+      kernel.ctx.source.snapshot(),
+      kernel.ctx.ontology.current?.version ?? null,
+      'initial',
+    ),
     failures: [],
     draft: null,
   }
@@ -79,6 +85,12 @@ function hostFromKernel(
       },
       previewFailureSolution: async () => {
         throw new Error('failure inbox is not configured in this test host')
+      },
+      recertifySchema: async () => {
+        throw new Error('schema recertification is not configured in this test host')
+      },
+      redraftFromSource: async () => {
+        throw new Error('source redraft is not configured in this test host')
       },
       deleteWorkspace: async () => {
         throw new Error('workspace deletion is not configured in this test host')

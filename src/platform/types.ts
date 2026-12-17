@@ -4,6 +4,7 @@ import type { CandidateRecord, EvalCase, EvalReport, OntologyMutation } from '..
 import type { HoldoutRunRecord, HoldoutSummary, LoadedHoldout } from '../domain/holdout.ts'
 import type { DraftPatch, DraftTarget, Ontology, OntologyBody } from '../domain/ontology.ts'
 import type { Planner } from '../domain/query.ts'
+import type { SchemaShape } from '../engine/schema-drift.ts'
 
 export interface PlannerInfo {
   label: string
@@ -53,6 +54,36 @@ export interface OnboardingDraft {
   createdAt: string
   notes: string[]
   body: OntologyBody
+}
+
+export type SchemaCertificationMethod = 'initial' | 'published' | 'recertified'
+
+export interface SchemaCertification {
+  fingerprint: string
+  certifiedAt: string
+  ontologyVersion: string | null
+  method: SchemaCertificationMethod
+  note?: string
+  previousFingerprint?: string
+}
+
+export interface SchemaCertificationFile {
+  version: 1
+  certification: SchemaCertification
+  baseline: SchemaShape
+}
+
+export interface SchemaHealth {
+  status: 'certified' | 'drifted'
+  currentFingerprint: string
+  certifiedFingerprint: string
+  certifiedAt: string
+  certifiedOntologyVersion: string | null
+  addedTables: string[]
+  removedTables: string[]
+  changedTables: string[]
+  compatibilityIssues: string[]
+  recertifiable: boolean
 }
 
 export interface WorkspaceCounts {
@@ -115,6 +146,7 @@ export interface PlatformRuntime {
   lastDevRun: DevRun | null
   lastHoldoutRun: HoldoutRunRecord | null
   evalHistory: EvalHistoryEntry[]
+  schemaCertification: SchemaCertificationFile
   failures: FailureRecord[]
   draft: OnboardingDraft | null
 }
@@ -139,5 +171,7 @@ export interface PlatformHost {
   dismissFailure(id: string): Promise<PlatformRuntime>
   proposeFailure(id: string): Promise<CandidateRecord>
   previewFailureSolution(id: string): Promise<AskResult>
+  recertifySchema(note: string): Promise<PlatformRuntime>
+  redraftFromSource(): Promise<PlatformRuntime>
   deleteWorkspace(id: string): Promise<PlatformRuntime>
 }

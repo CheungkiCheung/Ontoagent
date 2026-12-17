@@ -145,6 +145,7 @@ proposed ──> passed ──> promoted
       dev-cases.json          # 这个工作区的开发题、预期结果或预期澄清
       failures.json           # 失败问题、次数、澄清代码和关联候选
       eval-history.jsonl      # 只追加的评测运行记录与冻结配置
+      schema-certification.json # 已认证的源结构形状、指纹、认证时间与方式
       platform-memory.json    # 最近 8 条提问、最近一次开发集与盲留出结果
     drafts/onboarding.json     # 未发布的数据源草稿
 ```
@@ -161,11 +162,13 @@ React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node �
 
 每个工作区的开发题存在 `<workspace>/dev-cases.json`，通过 `GET/POST /api/dev/cases` 与 `POST /api/dev/cases/delete` 读取、新增和移除。`EvalCase` 既可以是精确结果行，也可以期待某个澄清代码；上传库的“提问 → 固定为开发题”会记录当前结果或当前澄清。新增或移除开发题会清除最近一次开发集运行，并通过 `EvolutionService.invalidatePendingEvaluations()` 把已经 `passed/rejected` 的候选退回 `proposed`，避免用旧题集的门禁结论发布。每次 `/api/evals/dev/run` 和 `/api/evals/holdout/run` 都追加到 `<workspace>/eval-history.jsonl`，记录题集哈希、本体版本、模型、grounding、thinking、prompt 版本、时间与分数；开发集历史保存逐题结果，盲留出集历史只保存 `HoldoutSummary`，不含题面或逐题 outcome。评测页直接读取这个历史（最近 20 次），重启后仍在。`recentAsks` 最近提问列表、最近一次开发集运行结果和最近一次盲留出集汇总在对应工作区的 Node runtime 里，并在每次变化后原子写入 `<workspace>/platform-memory.json`，重启后会恢复。浏览器里的提问历史按工作区 ID 分开存。没有已发布本体时，开发集和盲留出集接口返回结构化的 `NO_ONTOLOGY`；没有开发题时开发集接口返回 `NO_DEV_CASES`，不会用 0 条题冒充评测。平台默认只监听 `127.0.0.1:4320`，没有登录或租户权限，不能直接暴露到公网。变更 API 要求 `content-type: application/json`，并拒绝 `Sec-Fetch-Site: cross-site` 或非本地的 `Origin`。这只挡住浏览器的跨站简单请求，不是用户认证。
 
+源结构认证由 `src/engine/schema-drift.ts` 与 `src/platform/schema-certification.ts` 管理。`SchemaShape` 只纳入表、列、声明类型、nullable、主键、唯一约束和引用；`schemaFingerprint()` 是对这个形状的 sha256，数据行不参与。工作区首次加载或新上传时写 `schema-certification.json`；之后每次 `/api/state` 都把当前 `ctx.source.snapshot()` 的形状与已认证形状比较。若不同，`schemaHealth.status` 为 `drifted`，逐表列差异；本体仍兼容时可以使用 `POST /api/schema/recertify` 由人工复核并写入新认证（ledger 记 `schema/recertified`），不兼容时该接口返回 `409 SCHEMA_INCOMPATIBLE`，必须 `POST /api/schema/redraft` 从当前源重建草稿、在数据源页审核发布。发布时再次用 `ontologySchemaIssues()` 检查草稿。漂移期间 `ask`、候选的 propose/evaluate/promote/rollback、开发集与盲留出运行、失败候选提议返回 `409 SCHEMA_DRIFTED`；UI 全局 banner 显示两端指纹、变化的表和恢复按钮。检测发生在读取 state 时，没有后台轮询。
+
 盲留出集不再只属于 demo。在「评测」页上传 JSON 会调用 `POST /api/evals/holdout/bind`，`parseHoldoutSet()` 校验结构后原子写入当前工作区的 `holdout.json`（权限 600），state 与 API 只返回名称、版本、题数、sha256 和最近一次汇总，绝不返回题面、expected、逐题 outcome 或原因。`POST /api/evals/holdout/run` 使用同一个 `ctx.agent.ask()` 运行，只把 `HoldoutRunRecord` 聚合写进账本；重新绑定会清空旧汇总并持久化。启动时的 `ONTOAGENT_HOLDOUT_FILE` 或 `--holdout-file` 仍可给 demo 提供默认文件，已有工作区文件优先。CLI [scripts/holdout-eval.ts](../scripts/holdout-eval.ts) 读取同一格式，默认只打印聚合 manifest。
 
 ## 已验证的行为
 
-`pnpm check` 运行类型检查和 36 个行为测试，全部通过。测试断言可观察的答案、SQL 结果和状态。编译器测试会锁定生成的 SQL 形状和参数，因为 SQL 本身就是对外返回的可追溯产物。
+`pnpm check` 运行类型检查和 37 个行为测试，全部通过。测试断言可观察的答案、SQL 结果和状态。编译器测试会锁定生成的 SQL 形状和参数，因为 SQL 本身就是对外返回的可追溯产物。
 
 | 测试文件 | 覆盖 |
 | --- | --- |
@@ -194,5 +197,6 @@ React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node �
 - 模型实测里 `temperature: 0` 仍出现单次漏日期过滤的波动。现在只有小样本串行观察，没有交错或足够重复。
 - 本地工作台只服务一个 `127.0.0.1` 进程；没有登录或账号权限。变更接口有本地同源 JSON 校验，但没有用户认证。最近提问、最近一次开发集和盲留出结果，以及评测运行历史都会持久化；历史配置还没有代码提交哈希，只记了模型、prompt 版本和题集哈希。数据源页只支持上传单个不超过 8 MB 的 SQLite 并生成自动草稿；草稿可改业务名、同义词、指标聚合和指标字段，但不能改表列结构、where、scale 或关系；where 与 scale 只能通过「改进」页的 `set-metric-definition` 候选修改并经过门禁。
 - `ctx.isolate()` 尚未用于候选影子服务。目前先评测候选本体身体，纯函数使其不污染当前服务。
+- 源漂移只比较结构形状；行值、行数、统计分布变化不会触发，也不是数字签名。认证文件和源库都在同一台机器上，不能证明谁改过文件。漂移在 state 读取时检测，没有后台监控。
 - 没有鉴权、多租户隔离、审批工作流、连接器密钥管理、部署和可观测性。
 - Node 内置 `node:sqlite` 仍标记为 experimental。它适合当前验证，进入生产前要评估替代驱动。

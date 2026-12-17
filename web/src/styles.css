@@ -403,6 +403,92 @@ pre {
   padding: 14px 36px 0;
 }
 
+.schema-drift-banner {
+  width: calc(100% - 72px);
+  max-width: 1248px;
+  margin: 26px auto 0;
+  padding: 16px 18px;
+  border: 1px solid rgba(180, 73, 53, 0.35);
+  border-left: 4px solid var(--red, #b44935);
+  border-radius: 12px;
+  background: #fff7f2;
+}
+
+.schema-drift-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.schema-drift-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.schema-drift-head strong {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.schema-drift-head p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.schema-drift-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  color: var(--red, #b44935);
+  border-radius: 8px;
+  background: rgba(180, 73, 53, 0.1);
+}
+
+.schema-drift-changes {
+  margin: 10px 0 0;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.schema-drift-issues,
+.schema-drift-compatible {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.schema-drift-issues {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.schema-drift-issues strong {
+  color: var(--red, #b44935);
+  font-weight: 650;
+}
+
+.schema-drift-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.schema-drift-actions > span {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
 /* Boot */
 
 .boot-screen {

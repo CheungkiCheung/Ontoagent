@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api, errorMessage } from './api.ts'
-import { classNames } from './format.ts'
+import { classNames, formatDate } from './format.ts'
 import { InlineError, Pill, Spinner } from './components.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import type { AskSeed, Ontology, PlatformState } from './types.ts'
@@ -70,6 +70,109 @@ function BootScreen({ error, onRetry }: { error: string | null; onRetry: () => v
         )}
       </div>
     </div>
+  )
+}
+
+function SchemaDriftBanner({
+  state,
+  onRefresh,
+  onNavigate,
+}: {
+  state: PlatformState
+  onRefresh: () => Promise<void>
+  onNavigate: (route: Route) => void
+}) {
+  const health = state.schemaHealth
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (health.status === 'certified') return null
+
+  const changeParts = [
+    health.addedTables.length > 0 ? `新增 ${health.addedTables.join('、')}` : null,
+    health.removedTables.length > 0 ? `删除 ${health.removedTables.join('、')}` : null,
+    health.changedTables.length > 0 ? `改变 ${health.changedTables.join('、')}` : null,
+  ].filter((part): part is string => part !== null)
+
+  const recertify = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await api.recertifySchema('Reviewed source-schema drift in the workbench')
+      await onRefresh()
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const redraft = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await api.redraftFromSource()
+      await onRefresh()
+      onNavigate('onboarding')
+    } catch (cause) {
+      setError(errorMessage(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="schema-drift-banner" role="alert">
+      <div className="schema-drift-head">
+        <span className="schema-drift-icon"><Icon name="alert" size={18} /></span>
+        <div>
+          <strong>源结构在审核后发生了变化，当前本体认证已失效</strong>
+          <p>
+            上次认证 {formatDate(health.certifiedAt)} · 已认证指纹{' '}
+            <code>{health.certifiedFingerprint.slice(0, 12)}…</code> · 当前源{' '}
+            <code>{health.currentFingerprint.slice(0, 12)}…</code>
+          </p>
+        </div>
+        <Pill tone="red">认证失效</Pill>
+      </div>
+      <p className="schema-drift-changes">
+        {changeParts.length > 0 ? changeParts.join(' · ') : '源结构形状发生了变化'}
+      </p>
+      {health.compatibilityIssues.length > 0 ? (
+        <div className="schema-drift-issues">
+          <strong>旧本体有 {health.compatibilityIssues.length} 处与当前源不兼容</strong>
+          <span>
+            {health.compatibilityIssues.slice(0, 2).join('；')}
+            {health.compatibilityIssues.length > 2 ? ` 等 ${health.compatibilityIssues.length} 处` : ''}
+          </span>
+        </div>
+      ) : (
+        <p className="schema-drift-compatible">
+          旧本体与当前结构仍然兼容。只有在你人工复核这次源变更后，才能重新认证并恢复提问、评测与候选发布。
+        </p>
+      )}
+      <div className="schema-drift-actions">
+        {health.recertifiable ? (
+          <button
+            type="button"
+            className="btn btn-primary btn-small"
+            onClick={() => void recertify()}
+            disabled={busy}
+          >
+            {busy ? <Spinner label="正在处理" /> : '确认已复核，重新认证'}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="btn btn-secondary btn-small"
+          onClick={() => void redraft()}
+          disabled={busy}
+        >
+          从当前源重建草稿
+        </button>
+        <span>完成重新认证前，提问、评测、候选提议/评测/发布和回滚都会被阻止。</span>
+      </div>
+      {error ? <InlineError message={error} /> : null}
+    </section>
   )
 }
 
@@ -270,6 +373,8 @@ export function App() {
             <InlineError message={`刷新工作区失败：${loadError}`} onRetry={() => void load()} />
           </div>
         ) : null}
+
+        <SchemaDriftBanner state={state} onRefresh={load} onNavigate={navigate} />
 
         <div className="page">{page}</div>
       </div>

@@ -9,6 +9,7 @@ import type {
   FailureSuggestion,
   FailureView,
   OnboardingDraft,
+  SchemaHealth,
   WorkspaceListing,
 } from '../../src/platform/types.ts'
 
@@ -23,6 +24,7 @@ export type {
   FailureView,
   EvalHistoryEntry,
   EvalRunConfig,
+  SchemaHealth,
   MetricPredicate,
   OnboardingDraft,
   OntologyBody,
@@ -86,6 +88,7 @@ export interface PlatformState {
   recentAsks: RecentAsk[]
   failures: FailureView[]
   evalHistory: EvalHistoryEntry[]
+  schemaHealth: SchemaHealth
   suggestions: string[]
   onboarding: OnboardingDraft | null
 }
