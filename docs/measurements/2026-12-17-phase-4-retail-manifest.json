@@ -1,0 +1,49 @@
+{
+  "phase": "phase-4-retail-v1",
+  "recordedAt": "2026-12-17T15:50:03Z",
+  "protocol": "docs/phase-4-protocol.md",
+  "source": {
+    "name": "Online Retail II",
+    "publisher": "UCI Machine Learning Repository",
+    "doi": "10.24432/C5CG6D",
+    "license": "CC BY 4.0",
+    "archiveSha256": "572e36277c2390fbfde10664750731e0a86f55e33470d91919085f0408e67bfb",
+    "workbookSha256": "bcbe73b35f5b7babf197fb0cb983a11f5d9ff929078d4aa53d171b1f2df2e980",
+    "normalizedSqliteSha256": "bd25428cf6828828746767f2e385062351fde774bbbe2be8dcc2b4b796fa27c4",
+    "normalizedSqliteBytes": 80375808,
+    "rows": {
+      "onlineRetail": 1067371,
+      "invoices": 53628,
+      "products": 5305,
+      "customers": 5942
+    }
+  },
+  "workspace": {
+    "id": "ws-55ad4f3cd1",
+    "name": "Online Retail II",
+    "ontologyVersion": "v1",
+    "ontologyFileSha256": "35d737e4f9e50b9e8a35915e4523bc3fc09debab7d2d920543bf0af3f8185827",
+    "ontologyBodySha256": "8f9392879e0d99f566733fec5ed419bcc5c1ab1d3ed00cf0770e75df1e64fb81",
+    "entities": 4,
+    "relations": 3,
+    "metrics": 13
+  },
+  "questions": {
+    "dev": {
+      "path": ".ontoagent-private/phase4/dev.json",
+      "cases": 18,
+      "answerable": 12,
+      "clarification": 6,
+      "sha256": "91f78c0f3abe2d6231dfee6edd3f00f58ecaca33ea0e3be1f058f21e72f178ef"
+    },
+    "holdout": {
+      "path": ".ontoagent-private/phase4/holdout.json",
+      "cases": 18,
+      "answerable": 12,
+      "clarification": 6,
+      "sha256": "90f3701d02ad7b3add76be51e459e58b0587d55efb695008c76b967bbbba6a70"
+    },
+    "duplicateQuestions": 0,
+    "authorValidation": "shape, counts, unique ids, compileQuery and direct SQLite exact match, ordering and truncation checks passed"
+  }
+}

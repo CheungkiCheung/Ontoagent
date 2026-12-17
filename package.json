@@ -11,6 +11,7 @@
     "demo": "tsx scripts/demo.ts",
     "llm:eval": "tsx --env-file=.env.local scripts/llm-eval.ts",
     "holdout:eval": "tsx scripts/holdout-eval.ts",
+    "phase4:compare": "tsx scripts/phase4-compare.ts",
     "evidence:export": "tsx scripts/evidence-export.ts",
     "evidence:verify": "tsx scripts/verify-evidence.ts",
     "platform": "tsx scripts/platform.ts",

@@ -94,6 +94,8 @@ export interface WorkspaceManagerOptions {
   planner: Planner
   plannerInfo: PlannerInfo
   holdout?: LoadedHoldout
+  /** Local setup scripts may import larger sources than the browser upload limit. */
+  maxSqliteBytes?: number
 }
 
 function now(): string {
@@ -244,8 +246,9 @@ export class WorkspaceManager implements PlatformHost {
     if (!fileName) throw new WorkspaceError('INVALID_SQLITE', '缺少 SQLite 文件名。')
     const bytes = Buffer.from(input.bytes)
     if (bytes.length === 0) throw new WorkspaceError('INVALID_SQLITE', '上传的文件是空的。')
-    if (bytes.length > MAX_SQLITE_BYTES) {
-      throw new WorkspaceError('SOURCE_TOO_LARGE', `SQLite 文件最大允许 ${MAX_SQLITE_BYTES / 1024 / 1024} MB。`)
+    const maxSqliteBytes = this.options.maxSqliteBytes ?? MAX_SQLITE_BYTES
+    if (bytes.length > maxSqliteBytes) {
+      throw new WorkspaceError('SOURCE_TOO_LARGE', `SQLite 文件最大允许 ${maxSqliteBytes / 1024 / 1024} MB。`)
     }
     if (!isSqliteBytes(bytes)) {
       throw new WorkspaceError('INVALID_SQLITE', '这个文件不是有效的 SQLite 数据库。')

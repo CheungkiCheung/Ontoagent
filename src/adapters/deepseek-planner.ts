@@ -294,7 +294,7 @@ export function parseDeepSeekPlan(content: string): PlanResult {
   throw new DeepSeekPlannerProtocolError('DeepSeek reply needs kind "plan" or "clarify"')
 }
 
-function normalizeUsage(raw: unknown): DeepSeekUsage | undefined {
+export function normalizeDeepSeekUsage(raw: unknown): DeepSeekUsage | undefined {
   if (!isRecord(raw)) return undefined
   const number = (value: unknown): number => (typeof value === 'number' ? value : 0)
   const usage: DeepSeekUsage = {
@@ -483,7 +483,7 @@ export class DeepSeekPlanner implements Planner {
       const choice = completion.choices?.[0]
       const finishReason = choice?.finish_reason
       const content = choice?.message?.content
-      const usage = normalizeUsage(completion.usage)
+      const usage = normalizeDeepSeekUsage(completion.usage)
       if (typeof content !== 'string' || content.trim() === '') {
         const detail = finishReason === 'length'
           ? 'DeepSeek hit the output token limit before producing content'
@@ -566,6 +566,28 @@ function envNumber(
   return value
 }
 
+export interface DeepSeekConnectionConfig {
+  apiKey: string
+  baseUrl: string
+  model: string
+}
+
+/**
+ * Read the shared DeepSeek endpoint settings. Every model caller in the repo
+ * uses the same environment-variable names and defaults.
+ */
+export function deepSeekApiConfigFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): DeepSeekConnectionConfig {
+  const apiKey = env.DEEPSEEK_API_KEY?.trim()
+  if (!apiKey) throw new DeepSeekPlannerError('DEEPSEEK_API_KEY is not set.')
+  return {
+    apiKey,
+    baseUrl: env.DEEPSEEK_BASE_URL?.trim() || 'https://api.deepseek.com',
+    model: env.DEEPSEEK_MODEL?.trim() || 'deepseek-v4-pro',
+  }
+}
+
 /**
  * Build a planner from DEEPSEEK_* environment variables. The API key is read
  * at runtime and is redacted from traces and thrown error text.
@@ -574,8 +596,7 @@ export function deepSeekPlannerFromEnv(
   env: Record<string, string | undefined> = process.env,
   overrides: Partial<Omit<DeepSeekPlannerOptions, 'apiKey'>> = {},
 ): DeepSeekPlanner {
-  const apiKey = env.DEEPSEEK_API_KEY?.trim()
-  if (!apiKey) throw new DeepSeekPlannerError('DEEPSEEK_API_KEY is not set.')
+  const { apiKey, baseUrl, model } = deepSeekApiConfigFromEnv(env)
   const thinking: DeepSeekThinking = env.DEEPSEEK_THINKING === 'enabled' ? 'enabled' : 'disabled'
   const effort = env.DEEPSEEK_EFFORT
   const reasoningEffort: DeepSeekReasoningEffort =
@@ -587,8 +608,8 @@ export function deepSeekPlannerFromEnv(
   const retryDelayMs = envNumber(env, 'DEEPSEEK_RETRY_DELAY_MS', { integer: true, min: 0 })
   return new DeepSeekPlanner({
     apiKey,
-    baseUrl: env.DEEPSEEK_BASE_URL?.trim() || 'https://api.deepseek.com',
-    model: env.DEEPSEEK_MODEL?.trim() || 'deepseek-v4-pro',
+    baseUrl,
+    model,
     thinking,
     reasoningEffort,
     metricGrounding: env.DEEPSEEK_METRIC_GROUNDING === 'semantic' ? 'semantic' : 'strict',

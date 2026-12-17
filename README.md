@@ -14,7 +14,7 @@
 4. 这个失败问题产生一条带类型的变更，候选在 11 条金问题上前后各评一次。准确数从 `10/11` 升到 `11/11` 且没有回归，候选通过门禁，发布为 `v2`。这 11 条是开发集和门禁集；不用于调参的盲留出集另见下文。整个过程写入追加式账本，并支持回滚。
 5. 重启后从同一 workspace 恢复 `v2`，候选记录、本体版本和账本都在。
 
-`pnpm demo` 的输出覆盖以上五步。`pnpm check` 运行类型检查和 39 个行为测试。
+`pnpm demo` 的输出覆盖以上五步。`pnpm check` 运行类型检查和 47 个行为测试。
 
 ## DeepSeek planner
 
@@ -36,6 +36,14 @@ pnpm llm:eval --model=deepseek-flash --rounds=3 --grounding=strict
 - 第一次严格单轮里 v4-pro 曾得到 9/11（漏了 2024 年时间过滤），随后 3 轮未复现。温度为 0 不保证输出稳定。
 
 完整上下文、token 统计、按文档价格估算的成本、复现命令和原始 JSON 在 [docs/measurements/2026-12-16-deepseek-planner.md](docs/measurements/2026-12-16-deepseek-planner.md)。
+
+## Phase 4 对照 harness
+
+[scripts/phase4-compare.ts](scripts/phase4-compare.ts) 是 Phase 4 的双臂测量 harness。它用同一个 DeepSeek 模型和同样的请求预算跑两臂：treatment 调当前发布的 OntoAgent 本体，baseline 只看 SQLite 表/列、声明类型、主键/外键和每表 3 行样例，返回一条只读 SQL 或澄清。baseline 提示词版本是 `phase4-schema-sql-v1`，不含本体业务词表；模型 SQL 经过独立静态门禁后，在单独的只读连接执行。评分是确定性的值比较，运行器按 trial 奇偶交替两臂顺序，holdout 输出不保存题面和 SQL。设计与阈值见 [docs/phase-4-protocol.md](docs/phase-4-protocol.md)。这里只有 harness，不是 Phase 4 结果。
+
+```sh
+pnpm phase4:compare --split=dev --trials=2 --out=.ontoagent-private/phase4/results-dev-r1.json
+```
 
 ## 本地平台
 
@@ -133,10 +141,13 @@ pnpm demo
 | [src/kernel/services.ts](src/kernel/services.ts) | 四个 Cordis 服务：`ontology`、`source`、`agent`、`evolution` |
 | [src/kernel/index.ts](src/kernel/index.ts) | 启动自己的 Cordis 应用，不做 DSH 插件 |
 | [src/examples/commerce.ts](src/examples/commerce.ts) | 演示数据库、业务词表、指标定义、金问题 |
-| [tests](tests) | 39 个行为测试（模型实测在 `llm:eval`） |
+| [tests](tests) | 47 个行为测试（模型实测在 `llm:eval`） |
 | [scripts/demo.ts](scripts/demo.ts) | 可重复运行的端到端演示 |
 | [scripts/llm-eval.ts](scripts/llm-eval.ts) | 真实模型对 11 条金问题的测量脚本 |
 | [scripts/holdout-eval.ts](scripts/holdout-eval.ts) | 读取私有盲留出集并输出聚合结果 |
+| [scripts/phase4-compare.ts](scripts/phase4-compare.ts) | Phase 4 两臂对比测量 CLI |
+| [src/eval/schema-baseline.ts](src/eval/schema-baseline.ts) | schema-only baseline 提示词、调用、只读 SQL 门禁与确定性评分 |
+| [src/eval/phase4-runner.ts](src/eval/phase4-runner.ts) | Phase 4 题集校验、交替运行器与双臂汇总 |
 | [scripts/platform.ts](scripts/platform.ts) | 启动本地工作台和 Cordis 服务 |
 | [src/platform/server.ts](src/platform/server.ts) | HTTP API、静态文件与工作台状态 |
 | [src/platform/memory.ts](src/platform/memory.ts) | 按工作区原子持久化最近提问与最近评测 |
