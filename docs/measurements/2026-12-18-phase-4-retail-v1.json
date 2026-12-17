@@ -1,0 +1,415 @@
+{
+  "phase": "phase-4-retail-v1",
+  "protocol": "docs/phase-4-protocol.md",
+  "datasetManifest": "docs/measurements/2026-12-17-phase-4-retail-manifest.json",
+  "codeCommit": "d71561bed5619d6a022daca860ccd0244b4c18cb",
+  "runWindow": {
+    "devStartedAt": "2026-12-17T16:11:59.555Z",
+    "holdoutStartedAt": "2026-12-17T16:14:39.057Z"
+  },
+  "config": {
+    "model": "deepseek-v4-pro",
+    "temperature": 0,
+    "thinking": "disabled",
+    "grounding": "strict",
+    "trials": 2,
+    "plannerPromptVersion": "deepseek-query-plan-v1",
+    "baselinePromptVersion": "phase4-schema-sql-v1",
+    "maxTokens": 1200,
+    "timeoutMs": 60000,
+    "maxAttempts": 2,
+    "baselineResultRowLimit": 10000
+  },
+  "ontology": {
+    "version": "v1",
+    "sha256": "8f9392879e0d99f566733fec5ed419bcc5c1ab1d3ed00cf0770e75df1e64fb81"
+  },
+  "workspace": {
+    "id": "ws-55ad4f3cd1",
+    "name": "Online Retail II",
+    "sourceLabel": "online-retail-ii-normalized.sqlite"
+  },
+  "decision": "go",
+  "threshold": {
+    "requiredAnswerableDeltaPercentagePoints": 10,
+    "observedAnswerableDeltaPercentagePoints": 41.67,
+    "answerablePass": true,
+    "wrongAnswerRateTreatment": 0,
+    "wrongAnswerRateBaseline": 0.2777777777777778,
+    "wrongAnswerGuardPass": true,
+    "caveat": "Directional threshold, not a significance test. At question level 5 treatment-only and 0 baseline-only among 12 answerable; exact two-sided McNemar p=0.0625."
+  },
+  "thresholdResult": {
+    "requiredAnswerableDeltaPercentagePoints": 10,
+    "observedAnswerableDeltaPercentagePoints": 41.67,
+    "answerablePass": true,
+    "wrongAnswerRateTreatment": 0,
+    "wrongAnswerRateBaseline": 0.2777777777777778,
+    "wrongAnswerGuardPass": true,
+    "caveat": "Directional threshold, not a significance test. At question level 5 treatment-only and 0 baseline-only among 12 answerable; exact two-sided McNemar p=0.0625."
+  },
+  "dev": {
+    "name": "retail-v1-dev",
+    "generatedAt": "2026-12-17T16:11:59.555Z",
+    "questionFileSha256": "91f78c0f3abe2d6231dfee6edd3f00f58ecaca33ea0e3be1f058f21e72f178ef",
+    "cases": 18,
+    "answerableCases": 12,
+    "clarificationCases": 6,
+    "summary": {
+      "treatment": {
+        "calls": 36,
+        "answerable": {
+          "passed": 24,
+          "total": 24,
+          "rate": 1
+        },
+        "clarification": {
+          "passed": 12,
+          "total": 12,
+          "rate": 1
+        },
+        "overall": {
+          "passed": 36,
+          "total": 36,
+          "rate": 1
+        },
+        "wrongAnswers": {
+          "count": 0,
+          "total": 36,
+          "rate": 0
+        },
+        "errors": {
+          "count": 0,
+          "total": 36,
+          "rate": 0
+        },
+        "latencyMs": {
+          "mean": 1621.85,
+          "p50": 1582.18,
+          "p95": 2270.17
+        },
+        "tokens": {
+          "promptTokens": 81092,
+          "completionTokens": 2305,
+          "totalTokens": 83397,
+          "cachedPromptTokens": 78336
+        },
+        "attempts": {
+          "total": 36,
+          "mean": 1,
+          "max": 1
+        },
+        "perTrialAnswerable": [
+          {
+            "trial": 1,
+            "passed": 12,
+            "total": 12
+          },
+          {
+            "trial": 2,
+            "passed": 12,
+            "total": 12
+          }
+        ]
+      },
+      "baseline": {
+        "calls": 36,
+        "answerable": {
+          "passed": 12,
+          "total": 24,
+          "rate": 0.5
+        },
+        "clarification": {
+          "passed": 10,
+          "total": 12,
+          "rate": 0.8333333333333334
+        },
+        "overall": {
+          "passed": 22,
+          "total": 36,
+          "rate": 0.6111111111111112
+        },
+        "wrongAnswers": {
+          "count": 14,
+          "total": 36,
+          "rate": 0.3888888888888889
+        },
+        "errors": {
+          "count": 0,
+          "total": 36,
+          "rate": 0
+        },
+        "latencyMs": {
+          "mean": 1588.8,
+          "p50": 1395.31,
+          "p95": 2986.27
+        },
+        "tokens": {
+          "promptTokens": 66728,
+          "completionTokens": 1940,
+          "totalTokens": 68668,
+          "cachedPromptTokens": 62720
+        },
+        "attempts": {
+          "total": 36,
+          "mean": 1,
+          "max": 1
+        },
+        "perTrialAnswerable": [
+          {
+            "trial": 1,
+            "passed": 6,
+            "total": 12
+          },
+          {
+            "trial": 2,
+            "passed": 6,
+            "total": 12
+          }
+        ]
+      },
+      "paired": {
+        "comparisons": 36,
+        "answerable": {
+          "treatment": {
+            "passed": 24,
+            "total": 24,
+            "rate": 1
+          },
+          "baseline": {
+            "passed": 12,
+            "total": 24,
+            "rate": 0.5
+          },
+          "deltaPercentagePoints": 50
+        },
+        "clarification": {
+          "treatment": {
+            "passed": 12,
+            "total": 12,
+            "rate": 1
+          },
+          "baseline": {
+            "passed": 10,
+            "total": 12,
+            "rate": 0.8333333333333334
+          },
+          "deltaPercentagePoints": 16.67
+        },
+        "overall": {
+          "treatment": {
+            "passed": 36,
+            "total": 36,
+            "rate": 1
+          },
+          "baseline": {
+            "passed": 22,
+            "total": 36,
+            "rate": 0.6111111111111112
+          },
+          "deltaPercentagePoints": 38.89
+        },
+        "wrongAnswers": {
+          "treatment": 0,
+          "baseline": 14,
+          "delta": -14
+        },
+        "errors": {
+          "treatment": 0,
+          "baseline": 0,
+          "delta": 0
+        },
+        "outcomes": {
+          "bothCorrect": 22,
+          "treatmentOnlyCorrect": 14,
+          "baselineOnlyCorrect": 0,
+          "neitherCorrect": 0
+        }
+      }
+    }
+  },
+  "holdout": {
+    "name": "retail-v1-holdout",
+    "generatedAt": "2026-12-17T16:14:39.057Z",
+    "questionFileSha256": "90f3701d02ad7b3add76be51e459e58b0587d55efb695008c76b967bbbba6a70",
+    "cases": 18,
+    "answerableCases": 12,
+    "clarificationCases": 6,
+    "summary": {
+      "treatment": {
+        "calls": 36,
+        "answerable": {
+          "passed": 24,
+          "total": 24,
+          "rate": 1
+        },
+        "clarification": {
+          "passed": 12,
+          "total": 12,
+          "rate": 1
+        },
+        "overall": {
+          "passed": 36,
+          "total": 36,
+          "rate": 1
+        },
+        "wrongAnswers": {
+          "count": 0,
+          "total": 36,
+          "rate": 0
+        },
+        "errors": {
+          "count": 0,
+          "total": 36,
+          "rate": 0
+        },
+        "latencyMs": {
+          "mean": 1639.88,
+          "p50": 1539.28,
+          "p95": 2467.42
+        },
+        "tokens": {
+          "promptTokens": 81174,
+          "completionTokens": 2494,
+          "totalTokens": 83668,
+          "cachedPromptTokens": 78336
+        },
+        "attempts": {
+          "total": 36,
+          "mean": 1,
+          "max": 1
+        },
+        "perTrialAnswerable": [
+          {
+            "trial": 1,
+            "passed": 12,
+            "total": 12
+          },
+          {
+            "trial": 2,
+            "passed": 12,
+            "total": 12
+          }
+        ]
+      },
+      "baseline": {
+        "calls": 36,
+        "answerable": {
+          "passed": 14,
+          "total": 24,
+          "rate": 0.5833333333333334
+        },
+        "clarification": {
+          "passed": 12,
+          "total": 12,
+          "rate": 1
+        },
+        "overall": {
+          "passed": 26,
+          "total": 36,
+          "rate": 0.7222222222222222
+        },
+        "wrongAnswers": {
+          "count": 10,
+          "total": 36,
+          "rate": 0.2777777777777778
+        },
+        "errors": {
+          "count": 0,
+          "total": 36,
+          "rate": 0
+        },
+        "latencyMs": {
+          "mean": 1565.29,
+          "p50": 1340.1,
+          "p95": 3115.78
+        },
+        "tokens": {
+          "promptTokens": 66810,
+          "completionTokens": 1763,
+          "totalTokens": 68573,
+          "cachedPromptTokens": 64512
+        },
+        "attempts": {
+          "total": 36,
+          "mean": 1,
+          "max": 1
+        },
+        "perTrialAnswerable": [
+          {
+            "trial": 1,
+            "passed": 7,
+            "total": 12
+          },
+          {
+            "trial": 2,
+            "passed": 7,
+            "total": 12
+          }
+        ]
+      },
+      "paired": {
+        "comparisons": 36,
+        "answerable": {
+          "treatment": {
+            "passed": 24,
+            "total": 24,
+            "rate": 1
+          },
+          "baseline": {
+            "passed": 14,
+            "total": 24,
+            "rate": 0.5833333333333334
+          },
+          "deltaPercentagePoints": 41.67
+        },
+        "clarification": {
+          "treatment": {
+            "passed": 12,
+            "total": 12,
+            "rate": 1
+          },
+          "baseline": {
+            "passed": 12,
+            "total": 12,
+            "rate": 1
+          },
+          "deltaPercentagePoints": 0
+        },
+        "overall": {
+          "treatment": {
+            "passed": 36,
+            "total": 36,
+            "rate": 1
+          },
+          "baseline": {
+            "passed": 26,
+            "total": 36,
+            "rate": 0.7222222222222222
+          },
+          "deltaPercentagePoints": 27.78
+        },
+        "wrongAnswers": {
+          "treatment": 0,
+          "baseline": 10,
+          "delta": -10
+        },
+        "errors": {
+          "treatment": 0,
+          "baseline": 0,
+          "delta": 0
+        },
+        "outcomes": {
+          "bothCorrect": 26,
+          "treatmentOnlyCorrect": 10,
+          "baselineOnlyCorrect": 0,
+          "neitherCorrect": 0
+        }
+      }
+    }
+  },
+  "rawFiles": {
+    "dev": ".ontoagent-private/phase4/results-dev-r1.json",
+    "holdout": ".ontoagent-private/phase4/results-holdout-r1.json"
+  }
+}

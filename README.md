@@ -39,7 +39,9 @@ pnpm llm:eval --model=deepseek-flash --rounds=3 --grounding=strict
 
 ## Phase 4 对照 harness
 
-[scripts/phase4-compare.ts](scripts/phase4-compare.ts) 是 Phase 4 的双臂测量 harness。它用同一个 DeepSeek 模型和同样的请求预算跑两臂：treatment 调当前发布的 OntoAgent 本体，baseline 只看 SQLite 表/列、声明类型、主键/外键和每表 3 行样例，返回一条只读 SQL 或澄清。baseline 提示词版本是 `phase4-schema-sql-v1`，不含本体业务词表；模型 SQL 经过独立静态门禁后，在单独的只读连接执行。评分是确定性的值比较，运行器按 trial 奇偶交替两臂顺序，holdout 输出不保存题面和 SQL。设计与阈值见 [docs/phase-4-protocol.md](docs/phase-4-protocol.md)。这里只有 harness，不是 Phase 4 结果。
+[scripts/phase4-compare.ts](scripts/phase4-compare.ts) 是 Phase 4 的双臂测量 harness。它用同一个 DeepSeek 模型和同样的请求预算跑两臂：treatment 调当前发布的 OntoAgent 本体，baseline 只看 SQLite 表/列、声明类型、主键/外键和每表 3 行样例，返回一条只读 SQL 或澄清。baseline 提示词版本是 `phase4-schema-sql-v1`，不含本体业务词表；模型 SQL 经过独立静态门禁后，在单独的只读连接执行。评分是确定性的值比较，运行器按 trial 奇偶交替两臂顺序，holdout 输出不保存题面和 SQL。设计与阈值见 [docs/phase-4-protocol.md](docs/phase-4-protocol.md)。
+
+首轮真实零售数据结果见 [Phase 4 报告](docs/measurements/2026-12-18-phase-4-retail-v1.md)。UCI Online Retail II 的 18 条盲留出集两轮结果相同：OntoAgent 可答 12/12、正确澄清 6/6；schema-only baseline 可答 7/12、正确澄清 6/6。按预注册的 +10pp 门槛判 Go，但样本只有 12 条可答题且 treatment 触顶，不能直接宣称护城河成立。
 
 ```sh
 pnpm phase4:compare --split=dev --trials=2 --out=.ontoagent-private/phase4/results-dev-r1.json
