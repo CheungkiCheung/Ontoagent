@@ -158,11 +158,13 @@ proposed ──> passed ──> promoted
 
 数据源页通过 `POST /api/workspaces` 上传 SQLite（JSON 里的 base64，最大 8 MB）。服务检查文件头和大小，拒绝 WAL 模式文件（主文件可能缺未写回的更改），写入该工作区的 `source.sqlite`，读取快照并生成 `drafts/onboarding.json`；这时 `ontology` 仍为空，问答拿不到草稿。审核页可以展开实体看字段、类型、角色和证据，也列出关系与指标证据。`POST /api/onboarding/draft` 允许在发布前修改实体/字段/指标的业务名、描述、同义词，以及指标的聚合方式和指标字段；每次修改都会给条目追加一条 `feedback` 证据，并用 `compileQuery()` 验证指标口径。表列结构、where 过滤、scale 和关系仍未开放编辑。用户在数据源页调用 `POST /api/onboarding/publish`，才把草稿交给 `OntologyService.publish()` 成为 v1。`POST /api/workspaces/activate` 切换 activeId。`POST /api/workspaces/delete` 可在确认后删除非 demo 工作区及其本机目录；Commerce demo 受保护。`bootstrapOntology()` 在没有提示时只按结构推断，因此这个流程得到的是待确认草稿，不是经过业务复核的完整业务本体。
 
-React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node 服务托管。界面用 hash 路由分为概览、数据源、提问、本体、改进、评测和设置。浏览器只和 `/api/*` 通信，模型密钥留在服务器进程。第一次打开时，平台根据本地 workspace 的当前状态显示上手进度，不伪造“已完成”的入口。`pnpm ui:smoke` 用无头 Chrome 访问七个页面并发起一次真实提问，截图存到 `.ontoagent/screenshots`。
+React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node 服务托管。界面用 hash 路由分为概览、数据源、提问、本体、改进、评测、审计和设置八个区域。浏览器只和 `/api/*` 通信，模型密钥留在服务器进程。第一次打开时，平台根据本地 workspace 的当前状态显示上手进度，不伪造“已完成”的入口。`pnpm ui:smoke` 用无头 Chrome 访问八个页面并发起一次真实提问，截图存到 `.ontoagent/screenshots`。
 
 每个工作区的开发题存在 `<workspace>/dev-cases.json`，通过 `GET/POST /api/dev/cases` 与 `POST /api/dev/cases/delete` 读取、新增和移除。`EvalCase` 既可以是精确结果行，也可以期待某个澄清代码；上传库的“提问 → 固定为开发题”会记录当前结果或当前澄清。新增或移除开发题会清除最近一次开发集运行，并通过 `EvolutionService.invalidatePendingEvaluations()` 把已经 `passed/rejected` 的候选退回 `proposed`，避免用旧题集的门禁结论发布。每次 `/api/evals/dev/run` 和 `/api/evals/holdout/run` 都追加到 `<workspace>/eval-history.jsonl`，记录题集哈希、本体版本、模型、grounding、thinking、prompt 版本、时间与分数；开发集历史保存逐题结果，盲留出集历史只保存 `HoldoutSummary`，不含题面或逐题 outcome。评测页直接读取这个历史（最近 20 次），重启后仍在。`recentAsks` 最近提问列表、最近一次开发集运行结果和最近一次盲留出集汇总在对应工作区的 Node runtime 里，并在每次变化后原子写入 `<workspace>/platform-memory.json`，重启后会恢复。浏览器里的提问历史按工作区 ID 分开存。没有已发布本体时，开发集和盲留出集接口返回结构化的 `NO_ONTOLOGY`；没有开发题时开发集接口返回 `NO_DEV_CASES`，不会用 0 条题冒充评测。平台默认只监听 `127.0.0.1:4320`，没有登录或租户权限，不能直接暴露到公网。变更 API 要求 `content-type: application/json`，并拒绝 `Sec-Fetch-Site: cross-site` 或非本地的 `Origin`。这只挡住浏览器的跨站简单请求，不是用户认证。
 
 源结构认证由 `src/engine/schema-drift.ts` 与 `src/platform/schema-certification.ts` 管理。`SchemaShape` 只纳入表、列、声明类型、nullable、主键、唯一约束和引用；`schemaFingerprint()` 是对这个形状的 sha256，数据行不参与。工作区首次加载或新上传时写 `schema-certification.json`；之后每次 `/api/state` 都把当前 `ctx.source.snapshot()` 的形状与已认证形状比较。若不同，`schemaHealth.status` 为 `drifted`，逐表列差异；本体仍兼容时可以使用 `POST /api/schema/recertify` 由人工复核并写入新认证（ledger 记 `schema/recertified`），不兼容时该接口返回 `409 SCHEMA_INCOMPATIBLE`，必须 `POST /api/schema/redraft` 从当前源重建草稿、在数据源页审核发布。发布时再次用 `ontologySchemaIssues()` 检查草稿。漂移期间 `ask`、候选的 propose/evaluate/promote/rollback、开发集与盲留出运行、失败候选提议返回 `409 SCHEMA_DRIFTED`；UI 全局 banner 显示两端指纹、变化的表和恢复按钮。检测发生在读取 state 时，没有后台轮询。
+
+`GET /api/audit` 由 `src/platform/audit.ts` 的 `buildAuditTimeline(runtime)` 生成只读审计时间线。它读取现有 `ledger.jsonl`、`eval-history.jsonl` 中 `kind === "dev"` 的运行和当前 `schemaHealth`，投影为按时间倒序的 `AuditEvent[]`（类别、语气、中文标题、详情、事实和来源），不写账本，也不创建第二个事件存储。13 种已知账本类型都有可读映射，未知类型落入 `other` 并保留原始类型与字段名。盲留出集只从账本取一次聚合记录，不会经评测历史重复投影，也绝不出现题面或预期。`schema/recertified` 与 `schema/redraft_from_source` 账本事件带 `operator: "local-admin"`，重新认证还记录人工备注（未填写时显示“未填写”）。`web/src/pages/AuditPage.tsx` 的审计页（`#/audit`）展示当前源认证状态卡（已认证/已漂移、当前与已认证指纹前缀、兼容性问题数）、账本/开发集/时间线计数和事件时间线；接口与页面在漂移时仍可读取，因为漂移检测本身只在读取 state 时现算，不写账本，只有重新认证或重建草稿才留痕。
 
 `GET /api/evidence` 由 `src/platform/evidence.ts` 生成自包含证据包；`buildEvidenceBundle(runtime)` 读取版本、源认证、开发题、评测历史、候选、失败和 ledger，绝不把 `runtime.holdout.set.cases` 写进包，只写 holdout 的名称、版本、题数、sha256、最近一次聚合。`verifyEvidenceBundle()` 是离线可用的结构校验：重算每个版本/开发题/评测历史/ledger 和整包的 sha256、从已认证与当前 `SchemaShape` 重算指纹与漂移表、重算本体兼容性 issues 和 `schemaHealth.status`，并检查 holdout 对象及历史中没有题面/预期/report 字段。设置页提供下载，`scripts/evidence-export.ts` 从运行中的平台取包，`scripts/verify-evidence.ts` 独立校验。[evidence-bundle.md](evidence-bundle.md) 说明格式与信任边界：摘要不是数字签名。
 
@@ -170,7 +172,7 @@ React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node �
 
 ## 已验证的行为
 
-`pnpm check` 运行类型检查和 38 个行为测试，全部通过。测试断言可观察的答案、SQL 结果和状态。编译器测试会锁定生成的 SQL 形状和参数，因为 SQL 本身就是对外返回的可追溯产物。
+`pnpm check` 运行类型检查和 39 个行为测试，全部通过。测试断言可观察的答案、SQL 结果和状态。编译器测试会锁定生成的 SQL 形状和参数，因为 SQL 本身就是对外返回的可追溯产物。
 
 | 测试文件 | 覆盖 |
 | --- | --- |
@@ -182,6 +184,7 @@ React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node �
 | [tests/safety.test.ts](../tests/safety.test.ts) | 复合主键不放行反向连接、重叠采样值的具体值与澄清、planner 隔离与报错、变更评测的同类隔离 |
 | [tests/deepseek-planner.test.ts](../tests/deepseek-planner.test.ts) | JSON 请求、计划解析与编译、澄清、非法输出、重试、密钥不泄露、thinking 请求和严格指标 grounding |
 | [tests/platform.test.ts](../tests/platform.test.ts) | 工作台状态、问答 API、变更的提议/评测/发布/回滚、版本历史读取和开发集评测 |
+| [tests/audit.test.ts](../tests/audit.test.ts) | 审计投影：账本类型映射、开发集历史、盲留出聚合去重、操作者/备注、未知类型回退与 `/api/audit` |
 | [tests/onboarding.test.ts](../tests/onboarding.test.ts) | SQLite 上传、草稿隔离、重复名称拒绝、审核发布和工作区切换 |
 | [tests/holdout.test.ts](../tests/holdout.test.ts) | 盲留出集文件校验、可答/澄清计分、按类别汇总和错误计数 |
 

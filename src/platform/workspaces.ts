@@ -440,6 +440,7 @@ export class WorkspaceManager implements PlatformHost {
       type: 'schema/recertified',
       at: now(),
       ontologyVersion: ontology.version,
+      operator: 'local-admin',
       previousFingerprint,
       fingerprint: runtime.schemaCertification.certification.fingerprint,
       ...(noteText ? { note: noteText } : {}),
@@ -474,6 +475,8 @@ export class WorkspaceManager implements PlatformHost {
       type: 'schema/redraft_from_source',
       at: now(),
       ontologyVersion: runtime.ctx.ontology.current?.version ?? null,
+      operator: 'local-admin',
+      note: '从当前源结构重建草稿，等待人工复核后发布。',
     })
     return runtime
   }

@@ -14,7 +14,7 @@
 4. 这个失败问题产生一条带类型的变更，候选在 11 条金问题上前后各评一次。准确数从 `10/11` 升到 `11/11` 且没有回归，候选通过门禁，发布为 `v2`。这 11 条是开发集和门禁集；不用于调参的盲留出集另见下文。整个过程写入追加式账本，并支持回滚。
 5. 重启后从同一 workspace 恢复 `v2`，候选记录、本体版本和账本都在。
 
-`pnpm demo` 的输出覆盖以上五步。`pnpm check` 运行类型检查和 38 个行为测试。
+`pnpm demo` 的输出覆盖以上五步。`pnpm check` 运行类型检查和 39 个行为测试。
 
 ## DeepSeek planner
 
@@ -69,11 +69,12 @@ pnpm holdout:eval --file=/path/outside/repo/holdout.json --out=docs/measurements
 - 本体：指标、实体、关系三个视图，带业务名、同义词、内置口径和证据；可以查看历史版本并恢复。
 - 改进：失败收件箱收集澄清、执行失败和人工标记的错误回答；对缺少指标（`NO_METRIC`）且问题中出现实体词的失败，给出“给指标加同义词”的确定性建议并自动生成候选。候选回答可先预览；用户确认后才把预览结果固定为开发题并重新评测。候选通过后仍需人确认发布，发布后可回滚；也可手动登记同义词。
 - 评测：运行开发集并逐题查看；配置一个不进入 Git 的私有 holdout 文件后，可以运行盲留出集并只看汇总。
+- 审计：把现有账本、开发集评测历史和源结构认证读成一条只读时间线；显示当前源认证状态、事件计数，并区分账本与开发集历史来源。
 - 设置：数据源、当前 planner、模型和系统边界。
 
 最近 8 条提问、最近一次开发集结果和最近一次盲留出集汇总会按工作区原子写入 `platform-memory.json`，重启后恢复。每次开发集/盲留出集运行的配置与分数追加到 `eval-history.jsonl`，评测页展示历史（开发集保留逐题结果，盲留出集只留汇总）。草稿审核已经可以修改实体/字段/指标的业务名、描述、同义词，以及指标的聚合方式和指标字段，修改会生成人工审核证据。每个工作区可以把自己的问答或澄清固定成开发题，并上传自己的盲留出集；开发题或盲留出集变化会让旧候选评测或旧盲留结果失效。草稿仍不能改表列结构、关系，也不能改 where 或 scale；这些指标定义变更可以在「改进」页通过 `set-metric-definition` 候选修改并经过门禁。账号权限仍是下一阶段工作。WAL 模式的 SQLite 会被明确拒绝，需要先 checkpoint 并关闭写入连接；上传上限是 8 MB。没有这些能力的地方在界面里明确标出。第一阶段的完整范围与验收标准在 [docs/phase-1-prd.md](docs/phase-1-prd.md)，评测集的分层规则在 [docs/eval-design.md](docs/eval-design.md)。
 
-Phase 3 正在补“可信知识资产”：每个工作区会为源 SQLite 的结构形状留存已认证指纹。源结构变化后，页面顶部会显示漂移 `banner`、变化表和使用中的兼容性检查，并阻止提问、评测和候选发布；结构仍兼容时要人工重新认证，不兼容时必须从当前源重建草稿、审核后发布。只改数据行不算结构漂移。设置页可以导出可独立校验的证据包：包含本体、开发题、评测历史、候选、失败与 ledger，盲留出集只有哈希与聚合、不含题面；`pnpm evidence:verify --file=<文件>` 可离线重算检查。详见 [Phase 3 计划](docs/phase-3-plan.md) 与 [证据包格式](docs/evidence-bundle.md)。
+Phase 3 的“可信知识资产”已实现 M1–M3：每个工作区会为源 SQLite 的结构形状留存已认证指纹。源结构变化后，页面顶部会显示漂移 `banner`、变化表和使用中的兼容性检查，并阻止提问、评测和候选发布；结构仍兼容时要人工重新认证，不兼容时必须从当前源重建草稿、审核后发布。只改数据行不算结构漂移。设置页可以导出可独立校验的证据包：包含本体、开发题、评测历史、候选、失败与 ledger，盲留出集只有哈希与聚合、不含题面；`pnpm evidence:verify --file=<文件>` 可离线重算检查。`#/audit` 审计页与 `GET /api/audit` 把现有账本、评测历史中的开发集运行和源认证投影为一条只读时间线，不创建第二个事件存储；账本类型都有中文说明，未知类型安全落入 `other`，盲留出集只显示聚合且只从账本取一次。`schema/recertified` 与 `schema/redraft_from_source` 账本事件记录 `operator: "local-admin"`，重新认证保留人工备注。漂移检测本身在读取 state 时现算、不写账本，只有重新认证与重建草稿才会留痕。详见 [Phase 3 计划](docs/phase-3-plan.md) 与 [证据包格式](docs/evidence-bundle.md)。
 
 ![工作台概览](docs/screenshots/phase1/overview.png)
 
@@ -94,6 +95,8 @@ Phase 3 正在补“可信知识资产”：每个工作区会为源 SQLite 的�
 ![源结构漂移导致认证失效](docs/screenshots/phase3-schema-drift-incompatible.png)
 
 ![设置页导出可校验证据包](docs/screenshots/phase3-evidence-export.png)
+
+![审计时间线：账本、开发集评测与源认证](docs/screenshots/phase3-audit-timeline.png)
 
 更多界面截图在 [docs/screenshots/phase1](docs/screenshots/phase1)。`pnpm ui:smoke` 会启动无头 Chrome、走一遍主要页面并发起一次真实提问；需要先运行 `pnpm start`。
 
@@ -130,7 +133,7 @@ pnpm demo
 | [src/kernel/services.ts](src/kernel/services.ts) | 四个 Cordis 服务：`ontology`、`source`、`agent`、`evolution` |
 | [src/kernel/index.ts](src/kernel/index.ts) | 启动自己的 Cordis 应用，不做 DSH 插件 |
 | [src/examples/commerce.ts](src/examples/commerce.ts) | 演示数据库、业务词表、指标定义、金问题 |
-| [tests](tests) | 38 个行为测试（模型实测在 `llm:eval`） |
+| [tests](tests) | 39 个行为测试（模型实测在 `llm:eval`） |
 | [scripts/demo.ts](scripts/demo.ts) | 可重复运行的端到端演示 |
 | [scripts/llm-eval.ts](scripts/llm-eval.ts) | 真实模型对 11 条金问题的测量脚本 |
 | [scripts/holdout-eval.ts](scripts/holdout-eval.ts) | 读取私有盲留出集并输出聚合结果 |
@@ -141,10 +144,12 @@ pnpm demo
 | [src/platform/failures.ts](src/platform/failures.ts) | 失败收件箱、确定性同义词建议和候选证据链接 |
 | [src/platform/eval-history.ts](src/platform/eval-history.ts) | 只追加的评测历史、题集哈希和运行配置 |
 | [src/platform/schema-certification.ts](src/platform/schema-certification.ts) | 源结构认证文件、指纹健康检查和重新认证 |
+| [src/platform/audit.ts](src/platform/audit.ts) | 只读审计时间线：投影账本、开发集评测历史与源结构认证 |
 | [src/engine/schema-drift.ts](src/engine/schema-drift.ts) | 结构形状指纹、表级差异与本体/源兼容性检查 |
 | [src/platform/evidence.ts](src/platform/evidence.ts) | 自包含证据包的构建、摘要与离线校验 |
 | [src/platform/workspaces.ts](src/platform/workspaces.ts) | 多工作区、SQLite 上传、草稿和发布 |
 | [web/src/pages/OnboardingPage.tsx](web/src/pages/OnboardingPage.tsx) | 数据源上传、草稿审核与工作区切换 |
+| [web/src/pages/AuditPage.tsx](web/src/pages/AuditPage.tsx) | 只读审计时间线与当前源认证状态 |
 | [src/engine/draft.ts](src/engine/draft.ts) | 草稿业务名、同义词与指标口径编辑及校验 |
 | [web](web) | React 工作台界面 |
 | [docs/architecture.md](docs/architecture.md) | 内核边界、服务职责、数据形状和已知限制 |

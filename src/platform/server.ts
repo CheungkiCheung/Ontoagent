@@ -26,6 +26,7 @@ import { savePlatformMemory } from './memory.ts'
 import { DevCaseError } from './dev-cases.ts'
 import { appendEvalHistory, evalSetHash } from './eval-history.ts'
 import { buildSchemaHealth } from './schema-certification.ts'
+import { buildAuditTimeline } from './audit.ts'
 import { FailureError } from './failures.ts'
 import { suggestFailureMutation } from './failures.ts'
 import { buildEvidenceBundle } from './evidence.ts'
@@ -577,6 +578,10 @@ export async function startPlatformServer(
     }
     if (url.pathname === '/api/evidence' && method === 'GET') {
       sendJson(res, 200, buildEvidenceBundle(runtime))
+      return
+    }
+    if (url.pathname === '/api/audit' && method === 'GET') {
+      sendJson(res, 200, buildAuditTimeline(runtime))
       return
     }
     if (url.pathname === '/api/ontology' && method === 'GET') {

@@ -1,5 +1,6 @@
 import type {
   AskResult,
+  AuditTimeline,
   CandidateRecord,
   DevRun,
   DraftPatch,
@@ -66,6 +67,7 @@ function post<T>(path: string, body: unknown): Promise<T> {
 export const api = {
   state: () => request<PlatformState>('/api/state'),
   evidenceBundle: () => request<EvidenceBundle>('/api/evidence'),
+  audit: () => request<AuditTimeline>('/api/audit'),
   ontology: (version?: string) =>
     request<PlatformOntologyResponse>(
       version ? `/api/ontology?version=${encodeURIComponent(version)}` : '/api/ontology',

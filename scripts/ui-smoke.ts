@@ -90,6 +90,9 @@ try {
   await visit('evals', 'evals.png', '先看住退化，再谈准确率')
   report.steps.push('evals')
 
+  await visit('audit', 'audit.png', '每一次变更，都能追溯到证据')
+  report.steps.push('audit')
+
   await visit('settings', 'settings.png', '数据源、模型和边界')
   report.steps.push('settings')
 

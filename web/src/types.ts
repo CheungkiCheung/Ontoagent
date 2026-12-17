@@ -13,9 +13,11 @@ import type {
   WorkspaceListing,
 } from '../../src/platform/types.ts'
 import type { EvidenceBundle } from '../../src/platform/evidence.ts'
+import type { AuditCategory, AuditEvent, AuditTimeline, AuditTone } from '../../src/platform/audit.ts'
 
 export type { AskResult, CandidateRecord, EvalCase, EvalReport, MetricDefinitionValue, Ontology }
 export type { EvidenceBundle }
+export type { AuditCategory, AuditEvent, AuditTimeline, AuditTone }
 export type {
   Aggregation,
   DraftPatch,

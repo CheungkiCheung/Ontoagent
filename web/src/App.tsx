@@ -12,8 +12,9 @@ import { EvolvePage } from './pages/EvolvePage.tsx'
 import { EvalsPage } from './pages/EvalsPage.tsx'
 import { SettingsPage } from './pages/SettingsPage.tsx'
 import { OnboardingPage } from './pages/OnboardingPage.tsx'
+import { AuditPage } from './pages/AuditPage.tsx'
 
-type Route = 'overview' | 'onboarding' | 'ask' | 'ontology' | 'evolve' | 'evals' | 'settings'
+type Route = 'overview' | 'onboarding' | 'ask' | 'ontology' | 'evolve' | 'evals' | 'audit' | 'settings'
 
 const NAVIGATION: Array<{ id: Route; label: string; icon: IconName }> = [
   { id: 'overview', label: '概览', icon: 'overview' },
@@ -22,11 +23,21 @@ const NAVIGATION: Array<{ id: Route; label: string; icon: IconName }> = [
   { id: 'ontology', label: '本体', icon: 'ontology' },
   { id: 'evolve', label: '改进', icon: 'evolve' },
   { id: 'evals', label: '评测', icon: 'evals' },
+  { id: 'audit', label: '审计', icon: 'clock' },
 ]
 
 function routeFromHash(): Route {
   const candidate = window.location.hash.replace(/^#\/?/, '').split('?')[0]
-  const routes: Route[] = ['overview', 'onboarding', 'ask', 'ontology', 'evolve', 'evals', 'settings']
+  const routes: Route[] = [
+    'overview',
+    'onboarding',
+    'ask',
+    'ontology',
+    'evolve',
+    'evals',
+    'audit',
+    'settings',
+  ]
   return routes.includes(candidate as Route) ? (candidate as Route) : 'overview'
 }
 
@@ -258,6 +269,9 @@ export function App() {
       break
     case 'evals':
       page = <EvalsPage state={state} onRefresh={load} onNavigate={navigate} />
+      break
+    case 'audit':
+      page = <AuditPage key={state.workspace.id} state={state} />
       break
     case 'settings':
       page = <SettingsPage state={state} />
