@@ -1,0 +1,261 @@
+{
+  "phase": "phase-4b-retail-v2",
+  "protocol": "docs/phase-4b-protocol.md",
+  "datasetManifest": "docs/measurements/2026-12-18-phase-4b-retail-v2-manifest.json",
+  "codeCommit": "cd7282709be2f2390d953f0ef78ebade33720c06",
+  "generatedAt": "2026-12-18T00:15:52.371Z",
+  "config": {
+    "model": "deepseek-v4-pro",
+    "temperature": 0,
+    "thinking": "disabled",
+    "grounding": "strict",
+    "trials": 2,
+    "plannerPromptVersion": "deepseek-query-plan-v1",
+    "baselineMode": "explore",
+    "baselinePromptVersion": "phase4-schema-explore-v2",
+    "baselineExplorationBudget": {
+      "maxQueries": 4,
+      "maxPreviewRows": 30,
+      "maxModelTurns": 5
+    },
+    "maxTokens": 1200,
+    "timeoutMs": 60000,
+    "maxAttempts": 2,
+    "baselineResultRowLimit": 10000
+  },
+  "dataset": {
+    "name": "retail-v2-holdout",
+    "version": "2",
+    "questionFileSha256": "e2f1f415ebb08f4ad3c06f75fcd939fe10afd757dc4324e7e2ebdbf5e21134a0",
+    "cases": 24,
+    "answerableCases": 16,
+    "clarificationCases": 8
+  },
+  "ontology": {
+    "version": "v1",
+    "sha256": "8f9392879e0d99f566733fec5ed419bcc5c1ab1d3ed00cf0770e75df1e64fb81"
+  },
+  "workspace": {
+    "id": "ws-55ad4f3cd1",
+    "name": "Online Retail II",
+    "sourceLabel": "online-retail-ii-normalized.sqlite"
+  },
+  "decision": "no-go",
+  "thresholdResult": {
+    "requiredAnswerableDeltaPercentagePoints": 10,
+    "observedAnswerableDeltaPercentagePoints": -12.5,
+    "answerablePass": false,
+    "wrongAnswerGuardPass": true,
+    "overallTreatmentRate": 83.33,
+    "overallBaselineRate": 85.42,
+    "note": "Primary endpoint failed: treatment answerable 26/32 vs exploration baseline 30/32. Previous Phase 4 GO does not carry forward."
+  },
+  "summary": {
+    "treatment": {
+      "answerable": {
+        "passed": 26,
+        "total": 32,
+        "rate": 0.8125
+      },
+      "clarification": {
+        "passed": 14,
+        "total": 16,
+        "rate": 0.875
+      },
+      "overall": {
+        "passed": 40,
+        "total": 48,
+        "rate": 0.8333333333333334
+      },
+      "wrongAnswers": {
+        "count": 5,
+        "total": 48,
+        "rate": 0.10416666666666667
+      },
+      "errors": {
+        "count": 3,
+        "total": 48,
+        "rate": 0.0625
+      },
+      "latencyMs": {
+        "mean": 1106.84,
+        "p50": 1083.41,
+        "p95": 1815.68
+      },
+      "tokens": {
+        "promptTokens": 108330,
+        "completionTokens": 3251,
+        "totalTokens": 111581,
+        "cachedPromptTokens": 104448
+      },
+      "attempts": {
+        "total": 48,
+        "mean": 1,
+        "max": 1
+      },
+      "perTrialAnswerable": [
+        {
+          "trial": 1,
+          "passed": 13,
+          "total": 16
+        },
+        {
+          "trial": 2,
+          "passed": 13,
+          "total": 16
+        }
+      ]
+    },
+    "baseline": {
+      "answerable": {
+        "passed": 30,
+        "total": 32,
+        "rate": 0.9375
+      },
+      "clarification": {
+        "passed": 11,
+        "total": 16,
+        "rate": 0.6875
+      },
+      "overall": {
+        "passed": 41,
+        "total": 48,
+        "rate": 0.8541666666666666
+      },
+      "wrongAnswers": {
+        "count": 7,
+        "total": 48,
+        "rate": 0.14583333333333334
+      },
+      "errors": {
+        "count": 0,
+        "total": 48,
+        "rate": 0
+      },
+      "latencyMs": {
+        "mean": 2673.98,
+        "p50": 2136.27,
+        "p95": 6499.46
+      },
+      "tokens": {
+        "promptTokens": 291761,
+        "completionTokens": 7236,
+        "totalTokens": 298997,
+        "cachedPromptTokens": 271104
+      },
+      "attempts": {
+        "total": 111,
+        "mean": 2.31,
+        "max": 5
+      },
+      "explorationQueries": {
+        "total": 63,
+        "mean": 1.31,
+        "max": 4
+      },
+      "perTrialAnswerable": [
+        {
+          "trial": 1,
+          "passed": 15,
+          "total": 16
+        },
+        {
+          "trial": 2,
+          "passed": 15,
+          "total": 16
+        }
+      ]
+    },
+    "paired": {
+      "comparisons": 48,
+      "answerable": {
+        "treatment": {
+          "passed": 26,
+          "total": 32,
+          "rate": 0.8125
+        },
+        "baseline": {
+          "passed": 30,
+          "total": 32,
+          "rate": 0.9375
+        },
+        "deltaPercentagePoints": -12.5
+      },
+      "clarification": {
+        "treatment": {
+          "passed": 14,
+          "total": 16,
+          "rate": 0.875
+        },
+        "baseline": {
+          "passed": 11,
+          "total": 16,
+          "rate": 0.6875
+        },
+        "deltaPercentagePoints": 18.75
+      },
+      "overall": {
+        "treatment": {
+          "passed": 40,
+          "total": 48,
+          "rate": 0.8333333333333334
+        },
+        "baseline": {
+          "passed": 41,
+          "total": 48,
+          "rate": 0.8541666666666666
+        },
+        "deltaPercentagePoints": -2.08
+      },
+      "wrongAnswers": {
+        "treatment": 5,
+        "baseline": 7,
+        "delta": -2
+      },
+      "errors": {
+        "treatment": 3,
+        "baseline": 0,
+        "delta": 3
+      },
+      "outcomes": {
+        "bothCorrect": 37,
+        "treatmentOnlyCorrect": 3,
+        "baselineOnlyCorrect": 4,
+        "neitherCorrect": 4
+      }
+    }
+  },
+  "diagnostics": {
+    "questionLevel": {
+      "bothCorrect": 18,
+      "treatmentOnlyCorrect": 2,
+      "baselineOnlyCorrect": 2,
+      "neitherCorrect": 2
+    },
+    "failedCaseIds": [
+      "rh2-001",
+      "rh2-008",
+      "rh2-011",
+      "rh2-017",
+      "rh2-018",
+      "rh2-024"
+    ],
+    "postHocReask": {
+      "note": "Diagnostic calls after the scored run; never scored or used to tune.",
+      "observed": [
+        "rh2-001 answered 4758; planner used lte 2011-03-31 against timestamp text",
+        "rh2-008 answered with null customer.country row; planner omitted customerId IS NOT NULL",
+        "rh2-011 returned PLANNER_FAILED filter.op neq",
+        "rh2-018 returned clarification NO_METRIC although it answered in both scored trials"
+      ]
+    }
+  },
+  "cost": {
+    "treatmentTotalTokens": 111581,
+    "baselineTotalTokens": 298997,
+    "treatmentPerCall": 2324.6041666666665,
+    "baselinePerCall": 6229.104166666667,
+    "treatmentP50Ms": 1083.41,
+    "baselineP50Ms": 2136.27
+  }
+}

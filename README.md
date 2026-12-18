@@ -41,13 +41,15 @@ pnpm llm:eval --model=deepseek-flash --rounds=3 --grounding=strict
 
 [scripts/phase4-compare.ts](scripts/phase4-compare.ts) 是 Phase 4 的双臂测量 harness。它用同一个 DeepSeek 模型和同样的请求预算跑两臂：treatment 调当前发布的 OntoAgent 本体，baseline 只看 SQLite 表/列、声明类型、主键/外键和每表 3 行样例，返回一条只读 SQL 或澄清。baseline 提示词版本是 `phase4-schema-sql-v1`，不含本体业务词表；模型 SQL 经过独立静态门禁后，在单独的只读连接执行。评分是确定性的值比较，运行器按 trial 奇偶交替两臂顺序，holdout 输出不保存题面和 SQL。设计与阈值见 [docs/phase-4-protocol.md](docs/phase-4-protocol.md)。
 
-首轮真实零售数据结果见 [Phase 4 报告](docs/measurements/2026-12-18-phase-4-retail-v1.md)。UCI Online Retail II 的 18 条盲留出集两轮结果相同：OntoAgent 可答 12/12、正确澄清 6/6；schema-only baseline 可答 7/12、正确澄清 6/6。按预注册的 +10pp 门槛判 Go，但样本只有 12 条可答题且 treatment 触顶，不能直接宣称护城河成立。
+首轮真实零售数据结果见 [Phase 4 报告](docs/measurements/2026-12-18-phase-4-retail-v1.md)。UCI Online Retail II 的 18 条盲留出集两轮结果相同：OntoAgent 可答 12/12、正确澄清 6/6；schema-only baseline 可答 7/12、正确澄清 6/6。按预注册的 +10pp 门槛当时判 Go，但样本只有 12 条可答题且 treatment 触顶。
+
+随后 [Phase 4b](docs/measurements/2026-12-18-phase-4b-retail-v2.md) 让 baseline 最多只读探索 4 次，并用全新的 24 条 holdout v2 复核：OntoAgent 可答 26/32（81.25%），exploration baseline 30/32（93.75%），treatment 低 12.5pp，按预注册门槛判 **NO-GO**。第一轮 GO 不再当作本体优势的证据。
 
 ```sh
 pnpm phase4:compare --split=dev --trials=2 --out=.ontoagent-private/phase4/results-dev-r1.json
 ```
 
-Phase 4b 用同一比较器增加更强的 schema-only 对照：`--baseline=explore`。它仍然只看到同一份 schema、声明类型、主外键、行数和每表 3 行样例，不知道本体的业务词表；区别是可在最终答案前最多发 4 条只读探索 SQL，每次收到最多 30 行的结果预览、总行数和剩余额度，然后只允许 1 次最终 `sql` 或澄清（最多 5 个模型回合，调用参数不变）。探索查询经过同一静态只读门禁，在只读连接执行；被拒绝或执行失败的查询仍消耗额度并反馈错误。`--baseline=schema` 仍是默认值，保持原 Phase 4 行为。探索模式的报告 config 记录 `baselineMode`、`baselinePromptVersion` 和 `baselineExplorationBudget`，baseline 结果的 `attempts` 统计该题所有模型 API 调用，`explorationQueries` 记录实际消耗的探索次数，并在 arm 汇总中聚合。协议见 [docs/phase-4b-protocol.md](docs/phase-4b-protocol.md)。
+Phase 4b 用同一比较器增加更强的 schema-only 对照：`--baseline=explore`。它仍然只看到同一份 schema、声明类型、主外键、行数和每表 3 行样例，不知道本体的业务词表；区别是可在最终答案前最多发 4 条只读探索 SQL，每次收到最多 30 行的结果预览、总行数和剩余额度，然后只允许 1 次最终 `sql` 或澄清（最多 5 个模型回合，调用参数不变）。探索查询经过同一静态只读门禁，在只读连接执行；被拒绝或执行失败的查询仍消耗额度并反馈错误。`--baseline=schema` 仍是默认值，保持原 Phase 4 行为。探索模式的报告 config 记录 `baselineMode`、`baselinePromptVersion` 和 `baselineExplorationBudget`，baseline 结果的 `attempts` 统计该题所有模型 API 调用，`explorationQueries` 记录实际消耗的探索次数，并在 arm 汇总中聚合。协议见 [docs/phase-4b-protocol.md](docs/phase-4b-protocol.md)，结果见 [Phase 4b 报告](docs/measurements/2026-12-18-phase-4b-retail-v2.md)。
 
 ```sh
 pnpm phase4:compare --split=dev --baseline=explore --trials=2 --out=.ontoagent-private/phase4/results-dev-explore.json

@@ -82,3 +82,4 @@ Baseline 仍然没有 ontology 的业务字典、指标定义、同义词或关�
 
 1. 2026-12-18：在旧 dev（18 条）上首次运行探索 baseline v1。Treatment 仍为 24/24 可答、12/12 澄清；探索 baseline 12/24 可答、4/12 澄清，20 次错答。它在探索后开始为缺失概念（gross profit、marketing spend、delivery time 等）编造 SQL，比 schema-only baseline 的 10/12 澄清更差。因此给 baseline 提示词增加「探索不能创造 schema 没有的业务概念，不得用另一个可用数字或列替代缺失概念，也可提前停止探索」，升为 `phase4-schema-explore-v2`。不改变 treatment、评分或门槛。
 2. 2026-12-18：探索 baseline v2 在旧 dev 上为 11/24 可答、9/12 澄清、16 次错答；treatment 仍 24/24 可答、12/12 澄清。v2 恢复了部分澄清，但可答没有超过 schema-only baseline。这个结果是在未看新 holdout 的前提下得到的。此后不再修改探索 baseline 的提示、预算或实现，冻结 v2 并对新 holdout 做一次确认。
+3. 2026-12-18：首次启动 holdout 运行时，旧 harness 的默认 18 条计数检查在 API 调用前拒绝了 24 条新 holdout；随后使用现有 `--allow-any-count` 重跑，题集、模型、评分、门槛均未改变。holdout v2 已消费，结果与修正见 [Phase 4b 报告](measurements/2026-12-18-phase-4b-retail-v2.md)。

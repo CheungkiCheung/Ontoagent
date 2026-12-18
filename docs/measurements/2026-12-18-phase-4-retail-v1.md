@@ -2,6 +2,8 @@
 
 日期：2026-12-18（北京时间）。运行代码：`d71561b`（不含本报告提交）。预注册协议在首次评测调用前写入：[phase-4-protocol.md](../phase-4-protocol.md)。
 
+> 后续更正：Phase 4b 让 baseline 可以只读探索数据，并在全新的 holdout v2 上复核后得到 [NO-GO](2026-12-18-phase-4b-retail-v2.md)。下面这次 GO 只适用于 Phase 4 的 schema-only 弱对照，不能当作本体优势的确认结果。
+
 ## 结论
 
 **按预注册门槛，判 GO。** 在 UCI Online Retail II 的冻结 holdout 上，OntoAgent 可答题精确正确率为 **12/12**，schema-only baseline 为 **7/12**；高出 **41.67 个百分点**。OntoAgent 错答 0 次，baseline 错答 5 个问题（各重复两轮，共 10 次）。预注册要求至少 +10 个百分点，且 treatment 错答率不得更高，两项都通过。
