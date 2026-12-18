@@ -1,0 +1,60 @@
+{
+  "phase": "phase-4b-retail-v2",
+  "date": "2026-12-18",
+  "protocol": "docs/phase-4b-protocol.md",
+  "dataManifest": "docs/measurements/2026-12-17-phase-4-retail-manifest.json",
+  "dataset": {
+    "workspaceId": "ws-55ad4f3cd1",
+    "ontologyVersion": "v1",
+    "ontologyBodySha256": "8f9392879e0d99f566733fec5ed419bcc5c1ab1d3ed00cf0770e75df1e64fb81"
+  },
+  "questions": {
+    "dev": {
+      "file": ".ontoagent-private/phase4/dev.json",
+      "cases": 18,
+      "answerable": 12,
+      "clarification": 6,
+      "sha256": "91f78c0f3abe2d6231dfee6edd3f00f58ecaca33ea0e3be1f058f21e72f178ef"
+    },
+    "holdoutV2": {
+      "file": ".ontoagent-private/phase4/holdout-v2.json",
+      "cases": 24,
+      "answerable": 16,
+      "clarification": 8,
+      "sha256": "e2f1f415ebb08f4ad3c06f75fcd939fe10afd757dc4324e7e2ebdbf5e21134a0",
+      "duplicateWithDev": 0,
+      "authorValidation": "direct SQLite and QueryPlan validation passed for 16 plans; top-N ties checked"
+    }
+  },
+  "arms": {
+    "treatment": {
+      "plannerPromptVersion": "deepseek-query-plan-v1",
+      "model": "deepseek-v4-pro",
+      "thinking": "disabled",
+      "grounding": "strict",
+      "temperature": 0
+    },
+    "baseline": {
+      "mode": "explore",
+      "promptVersion": "phase4-schema-explore-v2",
+      "maxExplorationQueries": 4,
+      "maxPreviewRows": 30,
+      "maxModelTurns": 5,
+      "maxTokensPerTurn": 1200,
+      "timeoutMs": 60000,
+      "maxAttemptsPerTurn": 2
+    }
+  },
+  "preHoldoutDev": {
+    "treatment": {
+      "answerable": "24/24",
+      "clarification": "12/12"
+    },
+    "explorationBaselineV2": {
+      "answerable": "11/24",
+      "clarification": "9/12",
+      "wrongAnswers": 16
+    },
+    "note": "Dev was used only to debug exploration prompt overconfidence. Baseline v2 was frozen before holdout and no further prompt changes are allowed."
+  }
+}

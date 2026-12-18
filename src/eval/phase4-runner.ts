@@ -181,6 +181,8 @@ export interface Phase4ArmResponse {
   ontologyVersion?: string
   attempts: number
   usage: Phase4Usage
+  /** Consumed exploration queries for the bounded schema exploration baseline. */
+  explorationQueries?: number
   /** Short, non-question failure category supplied by the adapter. */
   detail?: string
   sql?: string
@@ -201,6 +203,7 @@ export interface Phase4Result {
   latencyMs: number
   attempts: number
   usage: Phase4Usage
+  explorationQueries?: number
   detail?: string
   status?: string
   ontologyVersion?: string
@@ -231,6 +234,7 @@ export interface Phase4ArmSummary {
   latencyMs: { mean: number | null; p50: number | null; p95: number | null }
   tokens: Phase4Usage
   attempts: { total: number; mean: number | null; max: number | null }
+  explorationQueries?: { total: number; mean: number | null; max: number | null }
   perTrialAnswerable: Array<{ trial: number; passed: number; total: number }>
 }
 
@@ -348,6 +352,9 @@ async function runOne(
     attempts: response.attempts,
     usage: usageOf(response.usage),
   }
+  if (response.explorationQueries !== undefined) {
+    result.explorationQueries = response.explorationQueries
+  }
   if (detail !== undefined) result.detail = detail
   if (arm === 'treatment') {
     if (response.status !== undefined) result.status = response.status
@@ -385,6 +392,9 @@ function summarizeArm(results: Phase4Result[], arm: Phase4Arm, trials: number): 
   const tokens = emptyPhase4Usage()
   let attemptTotal = 0
   let attemptMax = 0
+  let explorationQueryTotal = 0
+  let explorationQueryMax = 0
+  let hasExplorationQueries = false
   for (const result of own) {
     tokens.promptTokens += result.usage.promptTokens
     tokens.completionTokens += result.usage.completionTokens
@@ -392,6 +402,11 @@ function summarizeArm(results: Phase4Result[], arm: Phase4Arm, trials: number): 
     tokens.cachedPromptTokens += result.usage.cachedPromptTokens
     attemptTotal += result.attempts
     attemptMax = Math.max(attemptMax, result.attempts)
+    if (result.explorationQueries !== undefined) {
+      hasExplorationQueries = true
+      explorationQueryTotal += result.explorationQueries
+      explorationQueryMax = Math.max(explorationQueryMax, result.explorationQueries)
+    }
   }
   const perTrialAnswerable = Array.from({ length: trials }, (_, index) => {
     const trial = index + 1
@@ -420,6 +435,15 @@ function summarizeArm(results: Phase4Result[], arm: Phase4Arm, trials: number): 
       mean: own.length === 0 ? null : roundHundredths(attemptTotal / own.length),
       max: own.length === 0 ? null : attemptMax,
     },
+    ...(hasExplorationQueries
+      ? {
+          explorationQueries: {
+            total: explorationQueryTotal,
+            mean: own.length === 0 ? null : roundHundredths(explorationQueryTotal / own.length),
+            max: explorationQueryMax,
+          },
+        }
+      : {}),
     perTrialAnswerable,
   }
 }

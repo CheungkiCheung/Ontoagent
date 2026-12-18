@@ -94,6 +94,8 @@ DeepSeek 的严格模式会在解析后检查指标名、标签或已列同义�
 
 Phase 4 的双臂测量增加了 schema-only 对照。[src/eval/schema-baseline.ts](../src/eval/schema-baseline.ts) 只用快照的列名、声明类型、主键/外键等约束和每表 3 行样例构造提示词与系统规则，要求模型返回 `{kind:"sql"}` 或 `{kind:"clarification"}`，不包含本体业务词表。模型 SQL 先经过独立静态门禁（只允许一条 SELECT 或 WITH ... SELECT；拒绝写语句、PRAGMA、ATTACH/DETACH、load_extension、多语句和注释），再在单独的只读 SQLite 连接执行。值比较忽略列别名但按列顺序和列数比较，数值保留 6 位小数，是否要求行顺序由 `orderSensitive` 决定；澄清评分也逐题确定性判定。[src/eval/phase4-runner.ts](../src/eval/phase4-runner.ts) 与 [scripts/phase4-compare.ts](../scripts/phase4-compare.ts) 按 trial 奇偶交替两臂顺序，从 DeepSeek planner 的 `onTrace` 切出每次调用的 usage 和 attempts。设计与阈值由 [docs/phase-4-protocol.md](phase-4-protocol.md) 冻结；结果与限制在 [Phase 4 报告](measurements/2026-12-18-phase-4-retail-v1.md)。无模型的测试在 [tests/schema-baseline.test.ts](../tests/schema-baseline.test.ts)。
 
+Phase 4b 在同一比较器上增加 `--baseline=explore`（默认仍是 `--baseline=schema`，原对照与 treatment 不变）。[src/eval/schema-exploration-baseline.ts](../src/eval/schema-exploration-baseline.ts) 复用同一 schema 视图、只读 SQL 门禁、只读连接和确定性评分器，但允许模型在最终答案前最多发 4 条 `{kind:"query"}`；每条返回最多 30 行预览和总行数，非法或执行失败的查询也消耗额度并反馈错误。4 次额度用完后只允许最终 `{kind:"sql"}` 或 `{kind:"clarification"}`，共最多 5 个模型回合；传输/协议重试在同一回合内进行，不消耗探索额度。提示词版本是 `phase4-schema-explore-v2`；v2 在 dev 发现探索会诱发过度自信后，加入「探索不能创造 schema 中没有的业务概念、不得用其他指标替代缺失概念」的规则。比较报告 config 增加 `baselineMode`、探索模式的 `baselineExplorationBudget`（4 次查询、30 行预览、5 个模型回合）与对应 `baselinePromptVersion`；`attempts` 是总模型 API 调用数，`explorationQueries` 记录实际消耗的探索次数，汇总只在该字段出现时生成对应聚合。无模型测试在 [tests/schema-exploration-baseline.test.ts](../tests/schema-exploration-baseline.test.ts)。
+
 `compileQuery()` 在 [src/engine/semantic-compiler.ts](../src/engine/semantic-compiler.ts) 完成所有校验与 SQL 生成。
 
 - 指标、属性、排序字段必须在本体里。
@@ -174,7 +176,7 @@ React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node �
 
 ## 已验证的行为
 
-`pnpm check` 运行类型检查和 47 个行为测试，全部通过。测试断言可观察的答案、SQL 结果和状态。编译器测试会锁定生成的 SQL 形状和参数，因为 SQL 本身就是对外返回的可追溯产物。
+`pnpm check` 运行类型检查和 56 个行为测试，全部通过。测试断言可观察的答案、SQL 结果和状态。编译器测试会锁定生成的 SQL 形状和参数，因为 SQL 本身就是对外返回的可追溯产物。
 
 | 测试文件 | 覆盖 |
 | --- | --- |
@@ -190,6 +192,7 @@ React UI 在 [web](../web)，由 Vite 构建到 `dist/web`，由同一个 Node �
 | [tests/onboarding.test.ts](../tests/onboarding.test.ts) | SQLite 上传、草稿隔离、重复名称拒绝、审核发布和工作区切换 |
 | [tests/holdout.test.ts](../tests/holdout.test.ts) | 盲留出集文件校验、可答/澄清计分、按类别汇总和错误计数 |
 | [tests/schema-baseline.test.ts](../tests/schema-baseline.test.ts) | Phase 4 schema-only baseline：只读 SQL 门禁、值比较、澄清评分、提示词边界、无效 JSON 重试与注入式双臂运行 |
+| [tests/schema-exploration-baseline.test.ts](../tests/schema-exploration-baseline.test.ts) | Phase 4b 探索 baseline：提示词边界、4 次查询与 5 回合上限、30 行预览与总行数、错误消耗额度、重试与 usage/attempts 聚合、CLI 选项 |
 
 演示结果来自 [scripts/demo.ts](../scripts/demo.ts)：从 SQLite 快照发布 `v1`，11 条金问题通过 10 条，增加“销售额”同义指标后通过 11 条，没有回归，发布 `v2`。这 11 条是开发集和门禁集；盲留出集另有 24 条，结果记录在 [首轮盲留出测量](measurements/2026-12-17-holdout-commerce-v1.md)。这不是泛化证据，也不是性能基准。
 

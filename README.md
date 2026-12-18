@@ -14,7 +14,7 @@
 4. 这个失败问题产生一条带类型的变更，候选在 11 条金问题上前后各评一次。准确数从 `10/11` 升到 `11/11` 且没有回归，候选通过门禁，发布为 `v2`。这 11 条是开发集和门禁集；不用于调参的盲留出集另见下文。整个过程写入追加式账本，并支持回滚。
 5. 重启后从同一 workspace 恢复 `v2`，候选记录、本体版本和账本都在。
 
-`pnpm demo` 的输出覆盖以上五步。`pnpm check` 运行类型检查和 47 个行为测试。
+`pnpm demo` 的输出覆盖以上五步。`pnpm check` 运行类型检查和 56 个行为测试。
 
 ## DeepSeek planner
 
@@ -45,6 +45,12 @@ pnpm llm:eval --model=deepseek-flash --rounds=3 --grounding=strict
 
 ```sh
 pnpm phase4:compare --split=dev --trials=2 --out=.ontoagent-private/phase4/results-dev-r1.json
+```
+
+Phase 4b 用同一比较器增加更强的 schema-only 对照：`--baseline=explore`。它仍然只看到同一份 schema、声明类型、主外键、行数和每表 3 行样例，不知道本体的业务词表；区别是可在最终答案前最多发 4 条只读探索 SQL，每次收到最多 30 行的结果预览、总行数和剩余额度，然后只允许 1 次最终 `sql` 或澄清（最多 5 个模型回合，调用参数不变）。探索查询经过同一静态只读门禁，在只读连接执行；被拒绝或执行失败的查询仍消耗额度并反馈错误。`--baseline=schema` 仍是默认值，保持原 Phase 4 行为。探索模式的报告 config 记录 `baselineMode`、`baselinePromptVersion` 和 `baselineExplorationBudget`，baseline 结果的 `attempts` 统计该题所有模型 API 调用，`explorationQueries` 记录实际消耗的探索次数，并在 arm 汇总中聚合。协议见 [docs/phase-4b-protocol.md](docs/phase-4b-protocol.md)。
+
+```sh
+pnpm phase4:compare --split=dev --baseline=explore --trials=2 --out=.ontoagent-private/phase4/results-dev-explore.json
 ```
 
 ## 本地平台
@@ -143,12 +149,13 @@ pnpm demo
 | [src/kernel/services.ts](src/kernel/services.ts) | 四个 Cordis 服务：`ontology`、`source`、`agent`、`evolution` |
 | [src/kernel/index.ts](src/kernel/index.ts) | 启动自己的 Cordis 应用，不做 DSH 插件 |
 | [src/examples/commerce.ts](src/examples/commerce.ts) | 演示数据库、业务词表、指标定义、金问题 |
-| [tests](tests) | 47 个行为测试（模型实测在 `llm:eval`） |
+| [tests](tests) | 56 个行为测试（模型实测在 `llm:eval`） |
 | [scripts/demo.ts](scripts/demo.ts) | 可重复运行的端到端演示 |
 | [scripts/llm-eval.ts](scripts/llm-eval.ts) | 真实模型对 11 条金问题的测量脚本 |
 | [scripts/holdout-eval.ts](scripts/holdout-eval.ts) | 读取私有盲留出集并输出聚合结果 |
 | [scripts/phase4-compare.ts](scripts/phase4-compare.ts) | Phase 4 两臂对比测量 CLI |
 | [src/eval/schema-baseline.ts](src/eval/schema-baseline.ts) | schema-only baseline 提示词、调用、只读 SQL 门禁与确定性评分 |
+| [src/eval/schema-exploration-baseline.ts](src/eval/schema-exploration-baseline.ts) | 有界只读 SQL 探索 baseline：4 次查询、30 行预览、最终 sql/澄清 |
 | [src/eval/phase4-runner.ts](src/eval/phase4-runner.ts) | Phase 4 题集校验、交替运行器与双臂汇总 |
 | [scripts/platform.ts](scripts/platform.ts) | 启动本地工作台和 Cordis 服务 |
 | [src/platform/server.ts](src/platform/server.ts) | HTTP API、静态文件与工作台状态 |

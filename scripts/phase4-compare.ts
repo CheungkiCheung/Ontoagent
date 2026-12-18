@@ -16,12 +16,25 @@ import {
   BASELINE_RESULT_ROW_LIMIT,
   BASELINE_TIMEOUT_MS,
   schemaBaselineFromEnv,
+  type SchemaBaselineAnswer,
+  type SchemaBaselineErrorCode,
+  type SchemaBaselineExecution,
+  type SchemaBaselineUsage,
   type SchemaBaseline,
 } from '../src/eval/schema-baseline.ts'
+import {
+  EXPLORATION_MAX_MODEL_TURNS,
+  EXPLORATION_MAX_QUERIES,
+  EXPLORATION_RESULT_PREVIEW_ROWS,
+  SCHEMA_EXPLORATION_PROMPT_VERSION,
+  SchemaExplorationBaseline,
+  schemaExplorationBaselineFromEnv,
+} from '../src/eval/schema-exploration-baseline.ts'
 import {
   emptyPhase4Usage,
   parsePhase4QuestionSet,
   runPhase4Comparison,
+  type Phase4ArmResponse,
   type Phase4ArmRunner,
   type Phase4Summary,
   type Phase4Usage,
@@ -39,12 +52,13 @@ interface CliOptions {
   out: string
   data?: string
   allowAnyCount: boolean
+  baseline: 'schema' | 'explore'
 }
 
-function parseCli(argv: string[]): CliOptions {
+export function parseCli(argv: string[]): CliOptions {
   const values = new Map<string, string>()
   let allowAnyCount = false
-  const valueOptions = new Set(['split', 'questions', 'trials', 'out', 'data'])
+  const valueOptions = new Set(['split', 'questions', 'trials', 'out', 'data', 'baseline'])
   for (let index = 0; index < argv.length; index++) {
     const raw = argv[index]!
     if (!raw.startsWith('--')) throw new Error(`Unexpected argument: ${raw}`)
@@ -82,6 +96,11 @@ function parseCli(argv: string[]): CliOptions {
   if (!out) throw new Error('--out=<json> is required.')
   const questions = values.get('questions')
   const data = values.get('data')
+  const baselineRaw = values.get('baseline') ?? 'schema'
+  if (baselineRaw !== 'schema' && baselineRaw !== 'explore') {
+    throw new Error('--baseline must be schema or explore.')
+  }
+  const baseline: 'schema' | 'explore' = baselineRaw
   return {
     split,
     ...(questions !== undefined ? { questions } : {}),
@@ -89,6 +108,7 @@ function parseCli(argv: string[]): CliOptions {
     out,
     ...(data !== undefined ? { data } : {}),
     allowAnyCount,
+    baseline,
   }
 }
 
@@ -102,6 +122,73 @@ function usageFromTraces(traces: DeepSeekPlannerTrace[]): Phase4Usage {
     usage.cachedPromptTokens += trace.usage.cachedPromptTokens ?? 0
   }
   return usage
+}
+
+interface BaselineCallLike {
+  parsedAnswer: SchemaBaselineAnswer | null
+  execution: SchemaBaselineExecution | null
+  attempts: number
+  usage: SchemaBaselineUsage
+  errorCode: SchemaBaselineErrorCode | null
+}
+
+function baselineUsage(usage: SchemaBaselineUsage): Phase4Usage {
+  return {
+    promptTokens: usage.promptTokens,
+    completionTokens: usage.completionTokens,
+    totalTokens: usage.totalTokens,
+    cachedPromptTokens: usage.cachedPromptTokens,
+  }
+}
+
+function baselineArmResponse(
+  call: BaselineCallLike,
+  options: { explorationQueries?: number; shortErrors?: boolean } = {},
+): Phase4ArmResponse {
+  const common = {
+    attempts: call.attempts,
+    usage: baselineUsage(call.usage),
+    ...(options.explorationQueries !== undefined
+      ? { explorationQueries: options.explorationQueries }
+      : {}),
+  }
+  if (call.parsedAnswer === null) {
+    return { kind: 'error', ...common, detail: call.errorCode ?? 'protocol' }
+  }
+  if (call.parsedAnswer.kind === 'clarification') {
+    return { kind: 'clarification', ...common }
+  }
+  const execution = call.execution
+  if (execution === null || !execution.validated) {
+    return {
+      kind: 'sql',
+      executed: false,
+      ...common,
+      detail:
+        options.shortErrors === true
+          ? 'sql-rejected'
+          : execution?.error !== undefined
+            ? `sql-rejected: ${execution.error}`
+            : 'sql-rejected',
+      sql: call.parsedAnswer.sql,
+    }
+  }
+  if (!execution.executed) {
+    return {
+      kind: 'sql',
+      executed: false,
+      ...common,
+      detail: execution.errorCode === 'result-limit' ? 'sql-result-limit' : 'sql-execution-failed',
+      sql: call.parsedAnswer.sql,
+    }
+  }
+  return {
+    kind: 'sql',
+    executed: true,
+    rows: execution.rows ?? [],
+    ...common,
+    sql: call.parsedAnswer.sql,
+  }
 }
 
 async function main(): Promise<void> {
@@ -122,9 +209,10 @@ async function main(): Promise<void> {
     options.data ?? process.env.ONTOAGENT_DATA_DIR ?? join(REPO_ROOT, '.ontoagent', 'platform'),
   )
 
-  // Both arms use one model and the same frozen request budget. The treatment
-  // keeps the deepseek-planner defaults from llm-eval: strict grounding,
+  // Treatment keeps the frozen deepseek-planner settings: strict grounding,
   // disabled thinking, temperature 0, 1200 output tokens, 60s, 2 attempts.
+  // Both baselines use the same per-call budget; the exploration mode may make
+  // additional bounded turns (at most 4 queries and 1 final response).
   const apiConfig = deepSeekApiConfigFromEnv(process.env)
   const model = apiConfig.model
   const traces: DeepSeekPlannerTrace[] = []
@@ -150,22 +238,31 @@ async function main(): Promise<void> {
   }
 
   const manager = new WorkspaceManager({ dataDir, planner, plannerInfo })
-  let baseline: SchemaBaseline | undefined
+  let baseline: SchemaBaseline | SchemaExplorationBaseline | undefined
   try {
     await manager.initialize()
     const runtime = manager.current()
     const ontology = runtime.ctx.ontology.requireCurrent()
     const ontologySha256 = sha256(stableStringify(toOntologyBody(ontology)))
     const snapshot = runtime.ctx.source.snapshot()
-    baseline = schemaBaselineFromEnv(process.env, {
+    const baselineOptions = {
       databasePath: runtime.ctx.source.databasePath,
       timeoutMs: BASELINE_TIMEOUT_MS,
       maxAttempts: BASELINE_MAX_ATTEMPTS,
       retryDelayMs: RETRY_DELAY_MS,
       maxTokens: BASELINE_MAX_TOKENS,
-    })
-    const baselineClient = baseline
-    const sampleRows = baselineClient.sampleRows(snapshot)
+    }
+    const schemaBaseline =
+      options.baseline === 'schema'
+        ? schemaBaselineFromEnv(process.env, baselineOptions)
+        : undefined
+    const explorationBaseline =
+      options.baseline === 'explore'
+        ? schemaExplorationBaselineFromEnv(process.env, baselineOptions)
+        : undefined
+    baseline = explorationBaseline ?? schemaBaseline
+    if (baseline === undefined) throw new Error('Baseline client was not configured.')
+    const sampleRows = baseline.sampleRows(snapshot)
 
     const treatment: Phase4ArmRunner = async ({ question }) => {
       const traceStart = traces.length
@@ -206,54 +303,20 @@ async function main(): Promise<void> {
     }
 
     const baselineArm: Phase4ArmRunner = async ({ question }) => {
-      const call = await baselineClient.call({ question, snapshot, sampleRows })
-      const attempts = call.attempts
-      const usage: Phase4Usage = {
-        promptTokens: call.usage.promptTokens,
-        completionTokens: call.usage.completionTokens,
-        totalTokens: call.usage.totalTokens,
-        cachedPromptTokens: call.usage.cachedPromptTokens,
+      if (explorationBaseline !== undefined) {
+        const call = await explorationBaseline.call({ question, snapshot, sampleRows })
+        return baselineArmResponse(call, {
+          explorationQueries: call.explorationQueries,
+          shortErrors: true,
+        })
       }
-      if (call.parsedAnswer === null) {
-        return { kind: 'error', attempts, usage, detail: call.errorCode ?? 'protocol' }
-      }
-      if (call.parsedAnswer.kind === 'clarification') {
-        return { kind: 'clarification', attempts, usage }
-      }
-      const execution = call.execution
-      if (execution === null || !execution.validated) {
-        return {
-          kind: 'sql',
-          executed: false,
-          attempts,
-          usage,
-          detail: execution?.error !== undefined ? `sql-rejected: ${execution.error}` : 'sql-rejected',
-          sql: call.parsedAnswer.sql,
-        }
-      }
-      if (!execution.executed) {
-        return {
-          kind: 'sql',
-          executed: false,
-          attempts,
-          usage,
-          detail:
-            execution.errorCode === 'result-limit' ? 'sql-result-limit' : 'sql-execution-failed',
-          sql: call.parsedAnswer.sql,
-        }
-      }
-      return {
-        kind: 'sql',
-        executed: true,
-        rows: execution.rows ?? [],
-        attempts,
-        usage,
-        sql: call.parsedAnswer.sql,
-      }
+      if (schemaBaseline === undefined) throw new Error('Baseline client was not configured.')
+      const call = await schemaBaseline.call({ question, snapshot, sampleRows })
+      return baselineArmResponse(call)
     }
 
     console.log(
-      `phase4-compare split=${options.split} model=${model} trials=${options.trials} cases=${questionSet.cases.length}`,
+      `phase4-compare split=${options.split} baseline=${options.baseline} model=${model} trials=${options.trials} cases=${questionSet.cases.length}`,
     )
     const comparison = await runPhase4Comparison({
       cases: questionSet.cases,
@@ -283,7 +346,20 @@ async function main(): Promise<void> {
         grounding: 'strict',
         trials: options.trials,
         plannerPromptVersion: DEEPSEEK_PROMPT_VERSION,
-        baselinePromptVersion: BASELINE_PROMPT_VERSION,
+        baselineMode: options.baseline,
+        baselinePromptVersion:
+          options.baseline === 'explore'
+            ? SCHEMA_EXPLORATION_PROMPT_VERSION
+            : BASELINE_PROMPT_VERSION,
+        ...(options.baseline === 'explore'
+          ? {
+              baselineExplorationBudget: {
+                maxQueries: EXPLORATION_MAX_QUERIES,
+                maxPreviewRows: EXPLORATION_RESULT_PREVIEW_ROWS,
+                maxModelTurns: EXPLORATION_MAX_MODEL_TURNS,
+              },
+            }
+          : {}),
         maxTokens: BASELINE_MAX_TOKENS,
         timeoutMs: BASELINE_TIMEOUT_MS,
         maxAttempts: BASELINE_MAX_ATTEMPTS,
@@ -323,9 +399,15 @@ async function main(): Promise<void> {
   }
 }
 
-try {
-  await main()
-} catch (error) {
-  console.error(error instanceof Error ? error.message : String(error))
-  process.exitCode = 1
+const isMain =
+  process.argv[1] !== undefined &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+
+if (isMain) {
+  try {
+    await main()
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exitCode = 1
+  }
 }

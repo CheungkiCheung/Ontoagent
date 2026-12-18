@@ -32,18 +32,34 @@ export interface SchemaBaselineClarificationAnswer {
 
 export type SchemaBaselineAnswer = SchemaBaselineSqlAnswer | SchemaBaselineClarificationAnswer
 
+export interface SchemaPromptColumn {
+  name: string
+  declared_type: string
+  nullable: boolean
+  primary_key?: true
+  unique?: true
+  references?: { table: string; column: string }
+}
+
+export interface SchemaPromptTable {
+  name: string
+  columns: SchemaPromptColumn[]
+  primary_key?: string[]
+  foreign_keys?: Array<{ from: string; table: string; to: string }>
+  row_count?: number
+  sample_rows: SchemaResultRow[]
+}
+
 /**
- * Build the schema-only prompt. The snapshot contributes names, SQLite
- * declared types, key constraints and references; sample rows are the only
- * data values. Ontology labels, descriptions, synonyms, metric definitions,
- * evidence and profiled value lists are deliberately never included.
+ * The structural schema view shared by the schema-only baselines. It includes
+ * declared types, keys, row counts and bounded sample rows, but deliberately
+ * omits profiled value lists and every reviewed business label or definition.
  */
-export function buildSchemaPrompt(
+export function buildSchemaPromptTables(
   snapshot: SourceSnapshot,
   sampleRows: SchemaSampleRows,
-  question = '',
-): { system: string; user: string } {
-  const tables = snapshot.tables.map((table) => {
+): SchemaPromptTable[] {
+  return snapshot.tables.map((table) => {
     const primaryKey =
       table.primaryKeyColumns && table.primaryKeyColumns.length > 0
         ? table.primaryKeyColumns
@@ -73,6 +89,20 @@ export function buildSchemaPrompt(
       sample_rows: (sampleRows[table.name] ?? []).slice(0, MAX_SAMPLE_ROWS),
     }
   })
+}
+
+/**
+ * Build the schema-only prompt. The snapshot contributes names, SQLite
+ * declared types, key constraints and references; sample rows are the only
+ * data values. Ontology labels, descriptions, synonyms, metric definitions,
+ * evidence and profiled value lists are deliberately never included.
+ */
+export function buildSchemaPrompt(
+  snapshot: SourceSnapshot,
+  sampleRows: SchemaSampleRows,
+  question = '',
+): { system: string; user: string } {
+  const tables = buildSchemaPromptTables(snapshot, sampleRows)
 
   const system = `You answer analytics questions about a SQLite database using only the schema and sample rows below. Reply with exactly one JSON object and nothing else.
 
@@ -511,6 +541,8 @@ export interface SchemaBaselineExecution {
   validated: boolean
   executed: boolean
   rows?: SchemaResultRow[]
+  /** Actual result size when the caller asked for a bounded preview. */
+  totalRowCount?: number
   error?: string
   errorCode?: 'validation' | 'execution' | 'result-limit'
 }
@@ -608,6 +640,58 @@ function normalizeRow(row: Record<string, unknown>): SchemaResultRow {
   return output
 }
 
+export interface ExecuteReadOnlySqlOptions {
+  maxRows?: number
+  previewRows?: number
+}
+
+/**
+ * Validate and execute one read-only statement. With `previewRows` set, only
+ * that many rows are retained while all rows are counted up to the same hard
+ * result limit as the schema-only baseline. The connection itself is opened
+ * read-only by the caller and the static gate runs before SQLite sees the SQL.
+ */
+export function executeReadOnlySql(
+  db: DatabaseSync,
+  sql: string,
+  options: ExecuteReadOnlySqlOptions = {},
+): SchemaBaselineExecution {
+  const validation = validateReadOnlySql(sql)
+  if (!validation.ok) {
+    return { validated: false, executed: false, error: validation.reason, errorCode: 'validation' }
+  }
+  const maxRows = Math.max(1, Math.floor(options.maxRows ?? BASELINE_RESULT_ROW_LIMIT))
+  const previewRows =
+    options.previewRows === undefined ? undefined : Math.max(0, Math.floor(options.previewRows))
+  try {
+    const statement = db.prepare(validation.sql)
+    const rows: SchemaResultRow[] = []
+    let totalRowCount = 0
+    for (const row of statement.iterate()) {
+      if (totalRowCount >= maxRows) {
+        return {
+          validated: true,
+          executed: false,
+          error: `Result exceeded ${maxRows} rows.`,
+          errorCode: 'result-limit',
+        }
+      }
+      totalRowCount++
+      if (previewRows === undefined || rows.length < previewRows) {
+        rows.push(normalizeRow(row as Record<string, unknown>))
+      }
+    }
+    return {
+      validated: true,
+      executed: true,
+      rows,
+      ...(previewRows !== undefined ? { totalRowCount } : {}),
+    }
+  } catch (error) {
+    return { validated: true, executed: false, error: errorMessage(error), errorCode: 'execution' }
+  }
+}
+
 /**
  * The schema-only control arm. It shares the DeepSeek endpoint conventions
  * with DeepSeekPlanner but receives only a SQLite schema and sample rows. It
@@ -659,28 +743,7 @@ export class SchemaBaseline {
   }
 
   private executeSql(sql: string): SchemaBaselineExecution {
-    const validation = validateReadOnlySql(sql)
-    if (!validation.ok) {
-      return { validated: false, executed: false, error: validation.reason, errorCode: 'validation' }
-    }
-    try {
-      const statement = this.db.prepare(validation.sql)
-      const rows: SchemaResultRow[] = []
-      for (const row of statement.iterate()) {
-        if (rows.length >= BASELINE_RESULT_ROW_LIMIT) {
-          return {
-            validated: true,
-            executed: false,
-            error: `Result exceeded ${BASELINE_RESULT_ROW_LIMIT} rows.`,
-            errorCode: 'result-limit',
-          }
-        }
-        rows.push(normalizeRow(row as Record<string, unknown>))
-      }
-      return { validated: true, executed: true, rows }
-    } catch (error) {
-      return { validated: true, executed: false, error: errorMessage(error), errorCode: 'execution' }
-    }
+    return executeReadOnlySql(this.db, sql)
   }
 
   /**
